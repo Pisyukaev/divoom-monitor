@@ -153,6 +153,7 @@ export default {
     instantNote: 'The image is sent to the device right away together with the screen texts, and saved to be re-sent on startup.',
     imageLoaded: 'Image sent to the device',
     imageLoadError: 'Image load error: {error}',
+    storedImage: 'Picture from the computer',
     enterImageUrl: 'Enter image URL',
     textSent: 'Text sent to device',
     textSendError: 'Error sending to the device: {error}',

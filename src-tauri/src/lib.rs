@@ -4,6 +4,7 @@ mod dial_preview;
 mod divoom_api;
 mod divoom_protocol;
 mod dota2;
+mod image_store;
 mod draw_commands;
 mod live_screen;
 mod models;
@@ -95,6 +96,9 @@ pub fn run() {
             draw_commands::activate_pc_monitor,
             draw_commands::send_pc_metrics,
             draw_commands::select_lcd_clock,
+            image_store::store_screen_image,
+            image_store::read_stored_image,
+            image_store::prune_stored_images,
             live_screen::send_live_screen,
             live_screen::get_live_screen_idle,
             screen_state::get_device_screens,

@@ -227,6 +227,15 @@ export function installTauriMock() {
           throw 'LOCAL_TOKEN_REQUIRED: device needs a valid LocalToken to read settings';
         }
         return { ...deviceSettings };
+      case 'store_screen_image':
+        // A stored copy's name (src-tauri/src/image_store.rs); read back as a gradient.
+        // A path with "missing" in it acts as a deleted file.
+        if (String(args.path).includes('missing')) throw `Can't read ${args.path}: file not found`;
+        return `${'0'.repeat(15)}1.png`;
+      case 'read_stored_image':
+        return mockImageDataUrl();
+      case 'prune_stored_images':
+        return 0;
       case 'fetch_image_base64':
         // A browser can't download cross-origin images for a canvas; return a
         // generated 128 × 128 gradient instead.

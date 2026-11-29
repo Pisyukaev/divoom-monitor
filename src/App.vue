@@ -8,6 +8,7 @@ import { sendConfigsToAllDevices } from './composables/useAutoSendConfig';
 import { startPcMonitorForAllDevices } from './composables/usePcMonitorSend';
 import { startDota2Watcher } from './composables/useDota2';
 import { syncLocalTokens } from './utils/localToken';
+import { prepareScreenImages } from './utils/screenImages';
 
 const { t, locale } = useI18n();
 
@@ -15,6 +16,8 @@ const { t, locale } = useI18n();
 watch(locale, () => setTrayLabels(t('tray.show'), t('tray.quit')), { immediate: true });
 
 onMounted(async () => {
+  // Copies pictures that older configs keep as file paths; removes unused copies.
+  prepareScreenImages();
   // Tokens must reach the backend before the first device requests.
   await syncLocalTokens();
   startPcMonitorForAllDevices();
