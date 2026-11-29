@@ -6,8 +6,7 @@ import { Promotion } from '@element-plus/icons-vue';
 import ScreenEditor from './ScreenEditor.vue';
 import ScreenPreview from './ScreenPreview.vue';
 import { TEXT_IDS } from '../../constants';
-import { normalizeConfig } from '../../utils/screenRender';
-import { sendConfigsToDevice } from '../../composables/useAutoSendConfig';
+import { normalizeConfig, sendConfigsToDevice } from '../../utils/screenRender';
 import { useDeviceScreensNow } from '../../composables/useDeviceScreensNow';
 import type { ScreenConfig, ScreenConfigs } from '../../types/screen';
 
