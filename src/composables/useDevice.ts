@@ -24,12 +24,6 @@ export function useDevice() {
   /** The device refused to return settings without a (valid) LocalToken. */
   const tokenRequired = ref(false);
 
-  function getDeviceId(device: DivoomDevice): string {
-    return encodeURIComponent(
-      device.ip_address || device.mac_address || device.name
-    );
-  }
-
   function decodeDeviceId(id: string): string {
     return decodeURIComponent(id);
   }
@@ -74,7 +68,6 @@ export function useDevice() {
     isLoadingSettings,
     settingsError,
     tokenRequired,
-    getDeviceId,
     decodeDeviceId,
     fetchDeviceSettings,
   };

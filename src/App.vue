@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { onMounted, watch } from 'vue';
 import { RouterView } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import AppSidebar from './components/layout/AppSidebar.vue';
+import { setTrayLabels } from './api/common';
 import { sendConfigsToAllDevices } from './composables/useAutoSendConfig';
 import { startPcMonitorForAllDevices } from './composables/usePcMonitorSend';
 import { startDota2Watcher } from './composables/useDota2';
 import { syncLocalTokens } from './utils/localToken';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+
+// The tray menu is built in Rust with the fallback (Russian) labels.
+watch(locale, () => setTrayLabels(t('tray.show'), t('tray.quit')), { immediate: true });
 
 onMounted(async () => {
   // Tokens must reach the backend before the first device requests.

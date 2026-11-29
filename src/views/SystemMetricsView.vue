@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { Refresh, Connection, Promotion } from '@element-plus/icons-vue';
+import { Refresh, Connection, Promotion, Files } from '@element-plus/icons-vue';
 import SettingRow from '../components/ui/SettingRow.vue';
 import { ElMessage } from 'element-plus';
 
@@ -44,6 +44,11 @@ const isLoadingLcd = ref(false);
 const lcdError = ref<string | null>(null);
 const selectedScreen = ref(0);
 const autoSendEnabled = ref(false);
+/** el-select shows its placeholder for '', so the "fullest disk" choice needs a value. */
+const FULLEST_DISK = '*';
+/** Mount point of the disk sent to the device, or FULLEST_DISK. */
+const selectedDisk = ref(FULLEST_DISK);
+const diskToSave = (disk: string) => (disk === FULLEST_DISK ? undefined : disk);
 const isActivating = ref(false);
 const sendError = ref<string | null>(null);
 
@@ -58,6 +63,15 @@ const memoryUsagePercent = computed(() => {
 });
 
 const disks = computed<DiskUsage[]>(() => metrics.value?.disks ?? []);
+
+/** The PC's disks, plus the saved one while it isn't reported (unplugged, or metrics not loaded yet). */
+const diskOptions = computed(() => {
+  const list = disks.value.map((d) => ({ mount_point: d.mount_point, name: d.name }));
+  if (selectedDisk.value !== FULLEST_DISK && !list.some((d) => d.mount_point === selectedDisk.value)) {
+    list.push({ mount_point: selectedDisk.value, name: '' });
+  }
+  return list;
+});
 
 const currentIndependence = computed<LcdIndependenceInfo | null>(() => {
   return lcdInfo.value ? selectedIndependence(lcdInfo.value) : null;
@@ -166,7 +180,7 @@ async function handleActivate() {
 function persistAndSync(enabled: boolean, lcdIndex: number) {
   if (!deviceIp.value) return;
 
-  savePcMonitorSettings(deviceIp.value, { lcdIndex, enabled });
+  savePcMonitorSettings(deviceIp.value, { lcdIndex, enabled, disk: diskToSave(selectedDisk.value) });
 
   if (enabled) {
     startPcMonitorLoop(deviceIp.value, lcdIndex);
@@ -186,11 +200,23 @@ watch(selectedScreen, (newIndex) => {
   persistAndSync(true, newIndex);
 });
 
+// The running loop reads the disk from the settings on every send.
+watch(selectedDisk, (disk) => {
+  if (!settingsLoaded || !deviceIp.value) return;
+  const saved = loadPcMonitorSettings(deviceIp.value);
+  savePcMonitorSettings(deviceIp.value, {
+    lcdIndex: saved?.lcdIndex ?? selectedScreen.value,
+    enabled: saved?.enabled ?? false,
+    disk: diskToSave(disk),
+  });
+});
+
 onMounted(() => {
   if (deviceIp.value) {
     const saved = loadPcMonitorSettings(deviceIp.value);
     if (saved) {
       selectedScreen.value = saved.lcdIndex;
+      selectedDisk.value = saved.disk ?? FULLEST_DISK;
       autoSendEnabled.value = saved.enabled && isPcMonitorRunning(deviceIp.value);
     }
   }
@@ -250,6 +276,15 @@ onUnmounted(() => {
         <SettingRow :icon="Promotion" :title="t('systemMetrics.autoSendMetrics')"
           :description="t('systemMetrics.metricsSending')">
           <el-switch v-model="autoSendEnabled" />
+        </SettingRow>
+
+        <SettingRow :icon="Files" :title="t('systemMetrics.deviceDisk')"
+          :description="t('systemMetrics.deviceDiskDesc')">
+          <el-select v-model="selectedDisk" style="width: 200px">
+            <el-option :value="FULLEST_DISK" :label="t('systemMetrics.deviceDiskFullest')" />
+            <el-option v-for="disk in diskOptions" :key="disk.mount_point" :value="disk.mount_point"
+              :label="disk.name ? `${disk.mount_point} (${disk.name})` : disk.mount_point" />
+          </el-select>
         </SettingRow>
 
         <el-alert v-if="sendError" type="error" :title="sendError" show-icon :closable="true"
