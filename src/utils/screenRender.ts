@@ -115,29 +115,103 @@ function drawCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement) {
   ctx.drawImage(img, (SCREEN_SIZE - w) / 2, (SCREEN_SIZE - h) / 2, w, h);
 }
 
+/**
+ * Where a text sits: `x` is its anchor, like point text in an image editor.
+ * Left-aligned text starts at x, centered text is centered on x, right-aligned
+ * text ends at x. Live texts are always left-aligned: the device ignores
+ * `align` for them (see utils/dota2Screens.ts). Only the screen's edges cut text.
+ */
+export function textAnchorAlign(text: Pick<TextElement, 'content' | 'alignment'>): number {
+  return isLiveText(text) ? 1 : textAlignment(text.alignment);
+}
+
+/**
+ * Older configs placed a text in an area (`x`, `textWidth`) and aligned it
+ * there; this turns such a text into the anchor form above, drawn the same way.
+ */
+export function normalizeText(text: TextElement): TextElement {
+  if (text.textWidth === undefined) return text;
+  const { textWidth, ...rest } = text;
+  const align = textAnchorAlign(text);
+  const x = align === 2 ? text.x + textWidth / 2 : align === 3 ? text.x + textWidth : text.x;
+  return { ...rest, x: Math.round(x) };
+}
+
+export function normalizeConfig<T extends Pick<ScreenConfig, 'texts'>>(config: T): T {
+  return config.texts.some((t) => t.textWidth !== undefined)
+    ? { ...config, texts: config.texts.map(normalizeText) }
+    : config;
+}
+
+/** How a text is drawn: the canvas font, the shown string and its anchor. */
+function textLayout(source: TextElement, values?: Record<string, string>) {
+  const text = normalizeText(source);
+  let content = text.content;
+  let font: string;
+  if (isLiveText(text)) {
+    const deviceFontDef = DEVICE_FONTS.find((f) => f.value === deviceFont(text.deviceFont));
+    font = `bold ${deviceFontDef?.previewSize ?? 10}px Verdana, sans-serif`;
+    content = fillSamples(content, values);
+    if (deviceFontDef?.chars) content = [...content].filter((c) => deviceFontDef.chars!.includes(c)).join('');
+  } else {
+    font = `${textSize(text)}px ${textFontFamily(text.font)}`;
+  }
+  const align = textAnchorAlign(text);
+  const canvasAlign: CanvasTextAlign = align === 2 ? 'center' : align === 3 ? 'right' : 'left';
+  return { font, content, canvasAlign, anchorX: text.x, y: text.y };
+}
+
 function drawText(ctx: CanvasRenderingContext2D, text: TextElement, values?: Record<string, string>) {
   if (!text.content) return;
-  const live = isLiveText(text);
-  let content = text.content;
+  const { font, content, canvasAlign, anchorX, y } = textLayout(text, values);
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(text.x, text.y, text.textWidth, textBoxHeight(text));
-  ctx.clip(); // text wider than its area is cut off
-  if (live) {
-    const font = DEVICE_FONTS.find((f) => f.value === deviceFont(text.deviceFont));
-    ctx.font = `bold ${font?.previewSize ?? 10}px Verdana, sans-serif`;
-    content = fillSamples(content, values);
-    if (font?.chars) content = [...content].filter((c) => font.chars!.includes(c)).join('');
-  } else {
-    ctx.font = `${textSize(text)}px ${textFontFamily(text.font)}`;
-  }
+  ctx.font = font;
   ctx.fillStyle = text.color || '#FFFFFF';
   ctx.textBaseline = 'top';
-  const align = textAlignment(text.alignment);
-  ctx.textAlign = align === 2 ? 'center' : align === 3 ? 'right' : 'left';
-  const x = align === 2 ? text.x + text.textWidth / 2 : align === 3 ? text.x + text.textWidth : text.x;
-  ctx.fillText(content, x, text.y);
+  ctx.textAlign = canvasAlign;
+  ctx.fillText(content, anchorX, y);
   ctx.restore();
+}
+
+let measureCtx: CanvasRenderingContext2D | null = null;
+
+export interface TextBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The box a text is drawn in, in screen pixels; it may reach past the screen. */
+export function textExtent(text: TextElement): TextBounds {
+  measureCtx ??= document.createElement('canvas').getContext('2d');
+  const { font, content, canvasAlign, anchorX, y } = textLayout(text);
+  let width = 0;
+  if (measureCtx) {
+    measureCtx.font = font;
+    width = Math.ceil(measureCtx.measureText(content).width);
+  }
+  width = Math.max(width, 6); // an empty or tiny text can still be grabbed
+  const x = canvasAlign === 'center' ? anchorX - width / 2 : canvasAlign === 'right' ? anchorX - width : anchorX;
+  return { x, y, width, height: textBoxHeight(text) };
+}
+
+/** `textExtent` cut to the screen: what the editor outlines. */
+export function textBounds(text: TextElement): TextBounds {
+  const e = textExtent(text);
+  const x0 = Math.max(e.x, 0);
+  const y0 = Math.max(e.y, 0);
+  const x1 = Math.min(e.x + e.width, SCREEN_SIZE);
+  const y1 = Math.min(e.y + e.height, SCREEN_SIZE);
+  return { x: x0, y: y0, width: Math.max(x1 - x0, 1), height: Math.max(y1 - y0, 1) };
+}
+
+/** Moves the anchor for a new alignment so the text stays where it is drawn. */
+export function realignText(text: TextElement, alignment: number): TextElement {
+  const e = textExtent(text);
+  const x = alignment === 2 ? e.x + e.width / 2 : alignment === 3 ? e.x + e.width : e.x;
+  const anchor = Math.max(0, Math.min(SCREEN_SIZE - 1, Math.round(x)));
+  return { ...normalizeText(text), alignment, x: anchor };
 }
 
 export interface RenderedScreen {
@@ -230,15 +304,15 @@ export async function sendScreen(
     ipAddress,
     screenIndex: config.screenIndex,
     background: dataUrl,
-    texts: live.map((text) => ({
+    texts: live.map(normalizeText).map((text) => ({
       id: text.id,
       template: text.content,
       x: text.x,
       y: text.y,
-      width: text.textWidth,
+      width: SCREEN_SIZE - text.x,
       font: deviceFont(text.deviceFont),
       color: (text.color || '#FFFFFF').toUpperCase(),
-      align: textAlignment(text.alignment),
+      align: 1,
     })),
   });
 }

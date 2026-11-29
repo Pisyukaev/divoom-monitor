@@ -61,7 +61,7 @@ function live(
   color: string,
   font = 4,
 ): TextElement {
-  return { id, content, x, y, textWidth: SCREEN_SIZE - x, deviceFont: font, color, alignment: 1 };
+  return { id, content, x, y, deviceFont: font, color, alignment: 1 };
 }
 
 function label(

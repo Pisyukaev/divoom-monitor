@@ -2,9 +2,9 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import type { CSSProperties } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { CircleCloseFilled, WarningFilled } from '@element-plus/icons-vue';
+import { Close, WarningFilled } from '@element-plus/icons-vue';
 import type { ScreenConfig, TextElement } from '../../types/screen';
-import { SCREEN_SIZE, renderScreen, textBoxHeight } from '../../utils/screenRender';
+import { SCREEN_SIZE, renderScreen, textBounds, textExtent } from '../../utils/screenRender';
 
 const props = defineProps<{
   config: ScreenConfig;
@@ -12,6 +12,11 @@ const props = defineProps<{
   selectedText?: TextElement | null;
   /** Read-only thumbnail: no grid, no text handles, no frame. */
   compact?: boolean;
+  /**
+   * What the device shows now (e.g. a dial from the Divoom app), drawn dimmed
+   * while this screen has nothing of its own; sending the screen replaces it.
+   */
+  devicePicture?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -65,15 +70,20 @@ const draggedTextId = ref<number | null>(null);
 const dragOffset = ref({ x: 0, y: 0 });
 const isDragging = ref(false);
 const mouseDownPosition = ref({ x: 0, y: 0 });
-const clickedTextId = ref<number | null>(null);
+/** Snap guides shown while dragging: the screen's vertical / horizontal center line. */
+const guides = ref({ vertical: false, horizontal: false });
+
+/** Screen pixels within which a dragged text snaps to the screen's center (Alt: no snapping). */
+const SNAP = 3;
+const CENTER = SCREEN_SIZE / 2;
 
 function handleTextMouseDown(e: MouseEvent, text: TextElement) {
-  if (!previewRef.value) return;
-  if ((e.target as HTMLElement).closest('.delete-icon')) return;
+  if (!previewRef.value || e.button !== 0) return;
+  // Select at once, so a text can be grabbed and dragged in one move.
+  if (props.selectedText?.id !== text.id) emit('text-click', text.id);
 
   mouseDownPosition.value = { x: e.clientX, y: e.clientY };
   isDragging.value = false;
-  clickedTextId.value = text.id;
 
   const rect = previewRef.value.getBoundingClientRect();
   dragOffset.value = {
@@ -93,36 +103,67 @@ function handleMouseMove(e: MouseEvent) {
   if (!isDragging.value) return;
 
   const rect = previewRef.value.getBoundingClientRect();
-  const newX = (e.clientX - rect.left - dragOffset.value.x) / scaleFactor.value;
-  const newY = (e.clientY - rect.top - dragOffset.value.y) / scaleFactor.value;
   const clamp = (v: number) => Math.max(0, Math.min(SCREEN_SIZE - 1, v));
-  emit('update:text-position', draggedTextId.value, clamp(newX), clamp(newY));
+  let x = clamp((e.clientX - rect.left - dragOffset.value.x) / scaleFactor.value);
+  let y = clamp((e.clientY - rect.top - dragOffset.value.y) / scaleFactor.value);
+
+  const text = props.config.texts.find((t) => t.id === draggedTextId.value);
+  let vertical = false;
+  let horizontal = false;
+  if (text && !e.altKey) {
+    const box = textExtent({ ...text, x, y });
+    const dx = CENTER - (box.x + box.width / 2);
+    const dy = CENTER - (box.y + box.height / 2);
+    if (Math.abs(dx) <= SNAP) { x += dx; vertical = true; }
+    if (Math.abs(dy) <= SNAP) { y += dy; horizontal = true; }
+  }
+  guides.value = { vertical, horizontal };
+  emit('update:text-position', draggedTextId.value, x, y);
 }
 
 function handleMouseUp() {
-  if (!isDragging.value && clickedTextId.value !== null) {
-    emit('text-click', clickedTextId.value);
-  }
+  guides.value = { vertical: false, horizontal: false };
   draggedTextId.value = null;
-  clickedTextId.value = null;
   isDragging.value = false;
 }
 
-function handleDeleteText(e: MouseEvent, textId: number) {
-  e.preventDefault();
-  e.stopPropagation();
-  emit('text-delete', textId);
+function boxStyle(x: number, y: number, width: number, height: number): CSSProperties {
+  const s = scaleFactor.value;
+  return { left: `${x * s}px`, top: `${y * s}px`, width: `${width * s}px`, height: `${height * s}px` };
+}
+
+/** A text's box on the preview: the drawn text plus a pixel around it, never past the screen. */
+function handleBox(text: TextElement) {
+  const b = textBounds(text);
+  const x0 = Math.max(b.x - 1, 0);
+  const y0 = Math.max(b.y - 1, 0);
+  const x1 = Math.min(b.x + b.width + 1, SCREEN_SIZE);
+  const y1 = Math.min(b.y + b.height + 1, SCREEN_SIZE);
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
 function getTextHandleStyle(text: TextElement): CSSProperties {
-  const s = scaleFactor.value;
-  return {
-    left: `${text.x * s}px`,
-    top: `${text.y * s}px`,
-    width: `${text.textWidth * s}px`,
-    height: `${textBoxHeight(text) * s}px`,
-  };
+  const b = handleBox(text);
+  return boxStyle(b.x, b.y, b.width, b.height);
 }
+
+const DELETE_SIZE = 18;
+
+/** The delete button sits on the selected text's top-right corner, inside the preview. */
+const deleteButtonStyle = computed<CSSProperties | null>(() => {
+  const text = props.selectedText;
+  if (!text || isDragging.value) return null;
+  const b = handleBox(text);
+  const s = scaleFactor.value;
+  const max = previewSize.value - DELETE_SIZE - 2;
+  const clamp = (v: number) => Math.max(2, Math.min(max, v));
+  return {
+    left: `${clamp((b.x + b.width) * s - DELETE_SIZE / 2)}px`,
+    top: `${clamp(b.y * s - DELETE_SIZE / 2)}px`,
+    width: `${DELETE_SIZE}px`,
+    height: `${DELETE_SIZE}px`,
+  };
+});
 
 onMounted(() => {
   window.addEventListener('mousemove', handleMouseMove);
@@ -143,6 +184,8 @@ onUnmounted(() => {
   }">
     <div class="preview-background" @click="emit('text-click', null)">
       <img v-if="rendered" :src="rendered" alt="Screen preview" class="preview-image" draggable="false" />
+      <img v-else-if="devicePicture" :src="devicePicture" alt="" class="preview-image device-picture"
+        draggable="false" />
       <div v-else class="empty-background">
         <span v-if="!compact">128 × 128</span>
       </div>
@@ -155,13 +198,16 @@ onUnmounted(() => {
     </div>
 
     <template v-if="!compact">
+      <div v-if="guides.vertical" class="guide guide-vertical" />
+      <div v-if="guides.horizontal" class="guide guide-horizontal" />
       <div v-for="text in config.texts" :key="text.id" class="text-handle"
-        :class="{ 'text-handle-selected': props.selectedText?.id === text.id }" :style="getTextHandleStyle(text)"
-        :title="text.content" @mousedown="handleTextMouseDown($event, text)">
-        <el-icon class="delete-icon" size="22" @click="handleDeleteText($event, text.id)">
-          <CircleCloseFilled />
-        </el-icon>
-      </div>
+        :class="{ 'text-handle-selected': props.selectedText?.id === text.id, 'is-dragging': draggedTextId === text.id && isDragging }"
+        :style="getTextHandleStyle(text)" @mousedown.prevent="handleTextMouseDown($event, text)" />
+      <button v-if="deleteButtonStyle && selectedText" class="delete-button" :style="deleteButtonStyle"
+        :title="t('textElement.delete')" :aria-label="t('textElement.delete')" @mousedown.stop.prevent
+        @click.stop="emit('text-delete', selectedText.id)">
+        <el-icon><Close /></el-icon>
+      </button>
     </template>
   </div>
 </template>
@@ -212,6 +258,14 @@ onUnmounted(() => {
   image-rendering: pixelated;
 }
 
+.device-picture {
+  opacity: 0.45;
+}
+
+.compact .device-picture {
+  opacity: 0.6;
+}
+
 .empty-background {
   color: rgba(255, 255, 255, 0.5);
   font-size: 14px;
@@ -234,36 +288,66 @@ onUnmounted(() => {
   z-index: 20;
 }
 
+/* Outlines are drawn inside the boxes (negative offset), so nothing reaches past the screen. */
 .text-handle {
   position: absolute;
   z-index: 10;
   cursor: move;
-  border-radius: 2px;
-  outline: 1px dashed transparent;
 }
 
 .text-handle:hover {
-  outline-color: var(--el-color-primary);
-  background-color: rgba(255, 255, 255, 0.06);
+  outline: 1px solid rgba(255, 255, 255, 0.45);
+  outline-offset: -1px;
 }
 
-.text-handle-selected {
-  outline: 2px solid var(--el-color-primary) !important;
-  background-color: rgba(255, 255, 255, 0.08);
+/* Like a selection in an image editor: a dashed line that shows on light and dark pictures. */
+.text-handle-selected,
+.text-handle-selected:hover {
+  outline: 1px dashed #fff;
+  outline-offset: -1px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.7);
 }
 
-.delete-icon {
+.guide {
   position: absolute;
-  top: 0;
-  right: 0;
-  transform: translate(50%, -50%);
-  cursor: pointer;
-  color: #ff4d4f;
-  opacity: 0;
+  z-index: 9;
+  pointer-events: none;
+  background: #ff3dbb;
 }
 
-.text-handle:hover .delete-icon,
-.text-handle-selected .delete-icon {
-  opacity: 1;
+.guide-vertical {
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 0.5px);
+  width: 1px;
+}
+
+.guide-horizontal {
+  left: 0;
+  right: 0;
+  top: calc(50% - 0.5px);
+  height: 1px;
+}
+
+.delete-button {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #f56c6c;
+  color: #fff;
+  font-size: 11px;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  transition: transform 0.1s, background-color 0.1s;
+}
+
+.delete-button:hover {
+  background: #e04848;
+  transform: scale(1.12);
 }
 </style>
