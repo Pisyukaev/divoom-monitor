@@ -3,6 +3,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageEncoder};
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use crate::divoom_api::{
@@ -15,11 +16,26 @@ use crate::models::LcdInfoResponse;
 const LCD_SIZE: u32 = 128;
 const IMAGE_UPLOAD_TIMEOUT: Duration = Duration::from_secs(1);
 
-// The docs require PicID to grow with every animation sent.
-static PIC_ID_COUNTER: AtomicU32 = AtomicU32::new(1000);
+// The docs require PicID to grow with every animation sent, and the device
+// skips a picture whose PicID repeats the last one it showed (seen on a Times
+// Gate). A counter starting at a fixed value made the first picture after a
+// restart (the saved screens) repeat the previous run's PicID, so it starts
+// from the launch time: each run starts above the one before.
+static PIC_ID_COUNTER: OnceLock<AtomicU32> = OnceLock::new();
+
+/// Seconds since 2023-11-14: grows every run and stays far below `i32::MAX`.
+fn initial_pic_id() -> u32 {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    secs.saturating_sub(1_700_000_000).clamp(1000, u32::MAX as u64 / 2) as u32
+}
 
 fn get_next_pic_id() -> u32 {
-    PIC_ID_COUNTER.fetch_add(1, Ordering::Relaxed)
+    PIC_ID_COUNTER
+        .get_or_init(|| AtomicU32::new(initial_pic_id()))
+        .fetch_add(1, Ordering::Relaxed)
 }
 
 /// Resizes to exactly `width`x`height` and encodes as JPEG (RGB, as the docs expect).
@@ -313,6 +329,13 @@ mod tests {
         let a = get_next_pic_id();
         let b = get_next_pic_id();
         assert!(b > a);
+    }
+
+    #[test]
+    fn pic_ids_start_above_earlier_runs() {
+        // A run started on 2026-11-29 would have started at about 95 million.
+        assert!(initial_pic_id() > 95_000_000);
+        assert!(initial_pic_id() < i32::MAX as u32);
     }
 
     #[tokio::test]
