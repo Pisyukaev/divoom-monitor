@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Pisyukaev/divoom-monitor/releases"><img src="https://img.shields.io/github/v/release/Pisyukaev/divoom-monitor?style=flat-square" alt="Release" /></a>
-  <a href="https://github.com/Pisyukaev/divoom-monitor/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Pisyukaev/divoom-monitor?style=flat-square" alt="License" /></a>
+  <a href="https://github.com/Pisyukaev/pixelhub/releases"><img src="https://img.shields.io/github/v/release/Pisyukaev/pixelhub?style=flat-square" alt="Release" /></a>
+  <a href="https://github.com/Pisyukaev/pixelhub/blob/master/LICENSE"><img src="https://img.shields.io/github/license/Pisyukaev/pixelhub?style=flat-square" alt="License" /></a>
 </p>
 
 <p align="center">
@@ -67,7 +67,7 @@ Automatic detection of Divoom devices on the local network via the official Divo
 
 ## Installation
 
-Download the latest release from the [Releases](https://github.com/Pisyukaev/divoom-monitor/releases) page and run the installer.
+Download the latest release from the [Releases](https://github.com/Pisyukaev/pixelhub/releases) page and run the installer.
 
 The app supports auto-updates — when a new version is available, you will be notified directly in the settings.
 
@@ -86,8 +86,8 @@ The app supports auto-updates — when a new version is available, you will be n
 
 ```bash
 # Clone the repository
-git clone https://github.com/Pisyukaev/divoom-monitor.git
-cd divoom-monitor
+git clone https://github.com/Pisyukaev/pixelhub.git
+cd pixelhub
 
 # Install dependencies
 pnpm install
