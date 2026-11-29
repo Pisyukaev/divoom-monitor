@@ -1,16 +1,7 @@
 import type { ScreenConfigs } from '../types/screen';
-import type { DivoomDevice } from '../types/device';
 import { sendConfigsToDevice } from '../utils/screenRender';
 import { scanDevicesFollowingIps } from './useDeviceMoves';
-
-/**
- * Gets device ID from device (same logic as useDevice.getDeviceId)
- */
-function getDeviceId(device: DivoomDevice): string {
-  return encodeURIComponent(
-    device.ip_address || device.mac_address || device.name
-  );
-}
+import { getDeviceRouteId } from './useDevices';
 
 /**
  * Sends saved configurations to all devices that have configs
@@ -36,7 +27,7 @@ export async function sendConfigsToAllDevices(): Promise<void> {
         return;
       }
 
-      const deviceId = getDeviceId(device);
+      const deviceId = getDeviceRouteId(device);
       const stored = localStorage.getItem(`screen_configs_${deviceId}`);
 
       if (stored) {

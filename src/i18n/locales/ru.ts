@@ -3,6 +3,10 @@ export default {
     title: 'PixelHub',
     routeNotFound: 'Маршрут не найден: {path}',
   },
+  tray: {
+    show: 'Показать',
+    quit: 'Выход',
+  },
   common: {
     cancel: 'Отмена',
     retry: 'Повторить',
@@ -112,6 +116,9 @@ export default {
     of: 'из',
     disks: 'Диски',
     disksUnavailable: 'Данные о дисках недоступны.',
+    deviceDisk: 'Диск на устройстве',
+    deviceDiskDesc: 'Какой диск показывает экран PC Monitor',
+    deviceDiskFullest: 'Самый заполненный',
     disk: 'Диск',
     sendToDevice: 'Вывод на устройство',
     statusSending: 'Отправляется',

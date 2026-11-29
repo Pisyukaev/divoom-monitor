@@ -14,11 +14,21 @@ const ACTIVATION_RETRY_DELAY_MS = 3000;
 export interface PcMonitorSettings {
   lcdIndex: number;
   enabled: boolean;
+  /** Mount point of the disk to show; absent (or gone) = the fullest disk. */
+  disk?: string;
 }
 
 const activeLoops = new Map<string, number>();
 
-export function buildDispData(m: SystemMetrics): string[] {
+/** Usage of the chosen disk, or of the fullest one. */
+function diskUsagePercent(m: SystemMetrics, disk?: string): number | null {
+  const chosen = disk ? m.disks.find((d) => d.mount_point === disk) : undefined;
+  if (chosen) return chosen.usage_percent;
+  if (m.disks.length === 0) return null;
+  return Math.max(...m.disks.map((d) => d.usage_percent));
+}
+
+export function buildDispData(m: SystemMetrics, disk?: string): string[] {
   const cpuUsage = `${Math.round(m.cpu_usage)}%`;
   const gpuUsage = m.gpu_usage !== null ? `${Math.round(m.gpu_usage)}%` : '0%';
   const cpuTemp =
@@ -27,11 +37,8 @@ export function buildDispData(m: SystemMetrics): string[] {
     m.gpu_temperature !== null ? `${Math.round(m.gpu_temperature)} C` : 'N/A';
   const ramUsage = `${Math.round(m.memory_total > 0 ? (m.memory_used / m.memory_total) * 100 : 0)}%`;
 
-  let hddUsage = '0%';
-  if (m.disks.length > 0) {
-    const maxPct = Math.max(...m.disks.map((d) => d.usage_percent));
-    hddUsage = `${Math.round(maxPct)}%`;
-  }
+  const diskPct = diskUsagePercent(m, disk);
+  const hddUsage = diskPct !== null ? `${Math.round(diskPct)}%` : '0%';
 
   return [cpuUsage, gpuUsage, cpuTemp, gpuTemp, ramUsage, hddUsage];
 }
@@ -97,7 +104,8 @@ export function startPcMonitorLoop(deviceIp: string, lcdIndex: number): void {
   async function tick() {
     try {
       const metrics = await getSystemMetrics();
-      const dispData = buildDispData(metrics);
+      // Read each time, so a disk chosen on the PC Monitor page applies at once.
+      const dispData = buildDispData(metrics, loadPcMonitorSettings(deviceIp)?.disk);
       await sendPcMetrics(deviceIp, lcdIndex, dispData);
     } catch (err) {
       console.error(`[PC Monitor] Error sending metrics to ${deviceIp}:`, err);

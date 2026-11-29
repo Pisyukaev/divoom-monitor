@@ -331,6 +331,8 @@ export function installTauriMock() {
           kind: 'dial', image: null, texts: [], clock_id: args.clockId as number, values: [],
         });
         return null;
+      case 'set_tray_labels':
+        return null;
       case 'get_close_to_tray':
         return closeToTray;
       case 'set_close_to_tray':

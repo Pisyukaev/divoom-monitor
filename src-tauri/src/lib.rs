@@ -9,11 +9,10 @@ mod live_screen;
 mod models;
 mod screen_state;
 mod system_metrics;
+mod tray;
 
 use std::sync::atomic::Ordering;
 use tauri::Manager;
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
 #[cfg(debug_assertions)]
 fn setup_devtools(app: &tauri::App) {
@@ -44,47 +43,7 @@ pub fn run() {
             system_metrics::setup_sidecar_service();
             tauri::async_runtime::spawn(dota2::start_gsi_server());
 
-            let show_item = MenuItemBuilder::with_id("show", "Показать").build(app)?;
-            let quit_item = MenuItemBuilder::with_id("quit", "Выход").build(app)?;
-            let tray_menu = MenuBuilder::new(app)
-                .items(&[&show_item, &quit_item])
-                .build()?;
-
-            let _tray = TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("PixelHub")
-                .menu(&tray_menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.unminimize();
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
-                    "quit" => {
-                        system_metrics::stop_sidecar_service();
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        let app = tray.app_handle();
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.unminimize();
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
-                })
-                .build(app)?;
+            tray::setup(app)?;
 
             if let Some(window) = app.get_webview_window("main") {
                 let window_clone = window.clone();
@@ -146,6 +105,7 @@ pub fn run() {
             system_metrics::get_system_metrics,
             app_settings::set_close_to_tray,
             app_settings::get_close_to_tray,
+            tray::set_tray_labels,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

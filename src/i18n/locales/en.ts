@@ -3,6 +3,10 @@ export default {
     title: 'PixelHub',
     routeNotFound: 'Route not found: {path}',
   },
+  tray: {
+    show: 'Show',
+    quit: 'Quit',
+  },
   common: {
     cancel: 'Cancel',
     retry: 'Retry',
@@ -112,6 +116,9 @@ export default {
     of: 'of',
     disks: 'Disks',
     disksUnavailable: 'Disk data is unavailable.',
+    deviceDisk: 'Disk on the device',
+    deviceDiskDesc: 'Which disk the PC Monitor screen shows',
+    deviceDiskFullest: 'The fullest one',
     disk: 'Disk',
     sendToDevice: 'Show on device',
     statusSending: 'Sending',

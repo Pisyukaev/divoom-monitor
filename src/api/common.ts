@@ -10,3 +10,12 @@ export const scanDevices = async (): Promise<DivoomDevice[]> => {
     return [];
   }
 };
+
+/** Relabels the tray menu (built in Rust) in the UI language. */
+export const setTrayLabels = async (show: string, quit: string): Promise<void> => {
+  try {
+    await invoke('set_tray_labels', { show, quit });
+  } catch (err) {
+    console.error('Error setting tray labels:', err);
+  }
+};
