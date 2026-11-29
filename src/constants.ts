@@ -126,6 +126,8 @@ export const DEVICE_FONTS: { value: number; noteKey?: string; previewSize: numbe
 export const DEFAULT_DEVICE_FONT = 4;
 /** Height of a live value's line on the device, in pixels. */
 export const LIVE_TEXT_HEIGHT = 16;
+/** ClockId of the "PC Monitor" dial (`PC_MONITOR_CLOCK_ID` in divoom_protocol.rs). */
+export const PC_MONITOR_CLOCK_ID = 625;
 
 export const TEXT_IDS: number[] = [
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,

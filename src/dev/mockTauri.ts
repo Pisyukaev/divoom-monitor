@@ -40,7 +40,16 @@ const deviceSettings: Record<string, unknown> = {
 const tokenRequiredIps = new Set(['192.168.1.42']);
 const localTokens = new Map<string, number>();
 
-const lcdClocks = [625, 0, 12, 0, 0];
+const lcdClocks = [625, 137, 12, 0, 1061];
+const dialNames: Record<number, string> = { 12: 'Neon Clock', 137: 'Neon Time', 1061: 'DOTA 2' };
+// Whole-device dial: `__mockWholeDial()` picks it (as in the Divoom app),
+// `__mockPerScreenDials()` goes back to per-screen dials (a new set).
+let wholePickedAt = 0;
+let lcdIndependence = 1;
+Object.assign(window as unknown as Record<string, unknown>, {
+  __mockWholeDial: () => { wholePickedAt = Date.now(); },
+  __mockPerScreenDials: () => { lcdIndependence += 1; },
+});
 let closeToTray = true;
 let autostart = false;
 
@@ -122,6 +131,67 @@ function dota2Status() {
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// What was last sent to each screen, like src-tauri/src/screen_state.rs.
+interface MockScreen {
+  kind: 'image' | 'live' | 'dial';
+  version: number;
+  sentAt: number;
+  image: string | null;
+  texts: { template: string; x: number; y: number; width: number; font: number; color: string; align: number }[];
+  clock_id: number | null;
+  values: string[];
+}
+const sentScreens = new Map<string, (MockScreen | null)[]>();
+let screenVersion = 1;
+
+function setScreen(ip: string, index: number, screen: Omit<MockScreen, 'version' | 'sentAt'>) {
+  const screens = sentScreens.get(ip) ?? [null, null, null, null, null];
+  screens[index] = { ...screen, version: screenVersion++, sentAt: Date.now() };
+  sentScreens.set(ip, screens);
+}
+
+function mockTemplate(template: string): string {
+  const m = systemMetrics();
+  const values: Record<string, string> = {
+    cpu: String(Math.round(m.cpu_usage)),
+    cpu_temp: String(Math.round(m.cpu_temperature)),
+    gpu: String(Math.round(m.gpu_usage)),
+    gpu_temp: String(Math.round(m.gpu_temperature)),
+    ram: String(Math.round((m.memory_used / m.memory_total) * 100)),
+    ...dota2Status().values,
+  };
+  return template.replace(/\{([a-z_]+)\}/g, (_, key: string) => values[key] ?? (key.startsWith('dota_') ? '--' : '42'));
+}
+
+function deviceScreens(ip: string) {
+  return (sentScreens.get(ip) ?? [null, null, null, null, null]).map((s) =>
+    s && {
+      ...s,
+      sent_ago_ms: Date.now() - s.sentAt,
+      texts: s.texts.map(({ template, ...t }) => ({ ...t, text: mockTemplate(template) })),
+    });
+}
+
+/** A stand-in for a dial preview from the Divoom cloud. */
+function mockDialDataUrl(clockId: number): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#10121a';
+  ctx.fillRect(0, 0, 128, 128);
+  const colour = `hsl(${(clockId * 47) % 360} 90% 60%)`;
+  ctx.strokeStyle = colour;
+  ctx.fillStyle = colour;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 30, 108, 60);
+  ctx.font = 'bold 28px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('12:00', 64, 70);
+  ctx.font = '11px monospace';
+  ctx.fillText(`dial ${clockId}`, 64, 112);
+  return canvas.toDataURL('image/png');
+}
+
 function mockImageDataUrl(): string {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
@@ -175,11 +245,51 @@ export function installTauriMock() {
       case 'reboot_device':
       case 'upload_image_from_url':
       case 'upload_image_from_file':
-      case 'upload_image_data':
-      case 'send_live_screen':
-      case 'send_pc_metrics':
         await delay(200);
         return null;
+      case 'upload_image_data':
+        await delay(200);
+        setScreen(args.ipAddress as string, args.screenIndex as number, {
+          kind: 'image', image: args.data as string, texts: [], clock_id: null, values: [],
+        });
+        return null;
+      case 'send_live_screen':
+        await delay(200);
+        setScreen(args.ipAddress as string, args.screenIndex as number, {
+          kind: 'live', image: args.background as string, texts: args.texts as MockScreen['texts'], clock_id: null, values: [],
+        });
+        return null;
+      case 'send_pc_metrics': {
+        await delay(200);
+        const ip = args.ipAddress as string;
+        const index = args.lcdIndex as number;
+        const current = sentScreens.get(ip)?.[index];
+        if (!current || (current.kind === 'dial' && current.clock_id === 625)) {
+          setScreen(ip, index, { kind: 'dial', image: null, texts: [], clock_id: 625, values: args.dispData as string[] });
+        }
+        return null;
+      }
+      case 'get_dial_previews':
+        await delay(400);
+        return {
+          independence: lcdIndependence,
+          screens: lcdClocks.map((id) => ({
+            clock_id: id,
+            select_index: 0,
+            name: dialNames[id] ?? null,
+            image: id && id !== 625 ? mockDialDataUrl(id) : null,
+          })),
+          whole: wholePickedAt
+            ? {
+              clock_id: 1527,
+              name: 'Duck Pop-up',
+              selected_at: wholePickedAt,
+              screens: [3001, 3002, 3003, 3004, 3005].map(mockDialDataUrl),
+            }
+            : null,
+        };
+      case 'get_device_screens':
+        return deviceScreens(args.ipAddress as string);
       case 'get_lcd_info':
         await delay(300);
         return {
@@ -187,11 +297,12 @@ export function installTauriMock() {
           channel_type: 1,
           lcd_independence: 1,
           independence_list: [
-            { lcd_independence: 1, lcd_list: lcdClocks.map((id) => ({ lcd_clock_id: id })) },
+            { lcd_independence: 1, lcd_list: lcdClocks.map((id) => ({ lcd_clock_id: id, clock_image_pixel_id: id ? `group1/mock/${id}` : '', lcd_select_index: 0 })) },
           ],
         };
       case 'activate_pc_monitor':
         lcdClocks[args.lcdIndex as number] = 625;
+        setScreen(args.ipAddress as string, args.lcdIndex as number, { kind: 'dial', image: null, texts: [], clock_id: 625, values: [] });
         return null;
       case 'get_system_metrics':
         return systemMetrics();
@@ -207,6 +318,9 @@ export function installTauriMock() {
         return [0, 0, null, 0, 0];
       case 'select_lcd_clock':
         lcdClocks[args.lcdIndex as number] = args.clockId as number;
+        setScreen(args.ipAddress as string, args.lcdIndex as number, {
+          kind: 'dial', image: null, texts: [], clock_id: args.clockId as number, values: [],
+        });
         return null;
       case 'get_close_to_tray':
         return closeToTray;

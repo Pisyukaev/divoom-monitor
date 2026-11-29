@@ -95,6 +95,10 @@ async fn send_image(ip_address: &str, screen_index: u32, img: DynamicImage) -> R
     #[cfg(all(debug_assertions, not(test)))]
     dump_sent_image(ip_address, screen_index, &jpeg, &result);
 
+    if result.is_ok() {
+        crate::screen_state::set_image(ip_address, screen_index, jpeg);
+    }
+
     result
 }
 
@@ -188,7 +192,7 @@ pub async fn get_lcd_info(ip_address: String) -> Result<LcdInfoResponse, String>
 }
 
 /// Looks the device up in the cloud by IP (to get its DeviceId), then fetches its channel info.
-async fn get_lcd_info_from(
+pub(crate) async fn get_lcd_info_from(
     cloud_base_url: &str,
     ip_address: &str,
 ) -> Result<LcdInfoResponse, String> {
@@ -220,6 +224,7 @@ pub async fn activate_pc_monitor(
     send_command(&ip_address, &payload)
         .await
         .map_err(|e| format!("Failed to activate PC monitor: {}", e))?;
+    crate::screen_state::set_dial(&ip_address, lcd_index, proto::PC_MONITOR_CLOCK_ID);
     Ok(())
 }
 
@@ -236,6 +241,7 @@ pub async fn select_lcd_clock(
     send_command(&ip_address, &payload)
         .await
         .map_err(|e| format!("Failed to select dial: {}", e))?;
+    crate::screen_state::set_dial(&ip_address, lcd_index, clock_id);
     Ok(())
 }
 
@@ -248,6 +254,7 @@ pub async fn send_pc_metrics(
     send_command(&ip_address, &proto::update_pc_para_info(lcd_index, &disp_data))
         .await
         .map_err(|e| format!("Failed to send PC metrics: {}", e))?;
+    crate::screen_state::set_pc_values(&ip_address, lcd_index, &disp_data);
     Ok(())
 }
 

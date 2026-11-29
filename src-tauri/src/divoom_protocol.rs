@@ -7,12 +7,18 @@
 use serde_json::{json, Number, Value};
 
 use crate::models::{
-    DeviceSettings, DivoomDevice, LcdIndependenceInfo, LcdInfo, LcdInfoResponse,
+    CatalogDial, DeviceSettings, DivoomDevice, LcdIndependenceInfo, LcdInfo, LcdInfoResponse,
 };
 
 pub const CLOUD_BASE_URL: &str = "https://app.divoom-gz.com";
 pub const PATH_FIND_DEVICE: &str = "/Device/ReturnSameLANDevice";
 pub const PATH_5LCD_INFO: &str = "/Channel/Get5LcdInfoV2";
+/// Per-screen dials (names, previews).
+pub const PATH_CLOCK_LIST: &str = "/Channel/GetClockList";
+/// Whole-device dials (names, five-screen previews, when last picked).
+pub const PATH_WHOLE_CLOCK_LIST: &str = "/Channel/Get5LcdClockListV2";
+/// Divoom file host: `<FILE_BASE_URL>/<file id>` (e.g. a dial's `ClockImagePixelId`).
+pub const FILE_BASE_URL: &str = "https://f.divoom-gz.com";
 
 /// Number of LCDs on a Times Gate.
 pub const LCD_COUNT: usize = 5;
@@ -178,6 +184,15 @@ pub fn parse_lcd_info(json: &Value, device_id: u64) -> LcdInfoResponse {
                                         .get("LcdClockId")
                                         .and_then(Value::as_u64)
                                         .unwrap_or(0),
+                                    clock_image_pixel_id: lcd
+                                        .get("ClockImagePixelId")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or_default()
+                                        .to_string(),
+                                    lcd_select_index: lcd
+                                        .get("LcdSelectIndex")
+                                        .and_then(Value::as_u64)
+                                        .unwrap_or(0),
                                 })
                                 .collect()
                         })
@@ -324,6 +339,30 @@ pub fn send_http_item_list(lcd_index: u32, background_gif_url: &str, items: &[Ne
         "BackgroudGif": background_gif_url,
         "ItemList": items
     })
+}
+
+/// `Channel/GetClockList` (per-screen dials) and `Channel/Get5LcdClockListV2`
+/// (whole-device dials): `GroupList[].ClockList[]`. Both answer without an
+/// account token when the body has the DeviceId and `"DeviceType": "LCD"`
+/// (`get_5lcd_info_body`). Not in the official docs; found by trying names.
+pub fn parse_clock_catalogue(json: &Value) -> Vec<CatalogDial> {
+    let text = |c: &Value, key: &str| c.get(key).and_then(Value::as_str).unwrap_or_default().trim().to_string();
+    json.get("GroupList")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|g| g.get("ClockList").and_then(Value::as_array))
+        .flatten()
+        .filter_map(|c| {
+            Some(CatalogDial {
+                clock_id: c.get("ClockId")?.as_u64()?,
+                name: text(c, "ClockName"),
+                image_id: text(c, "ImagePixelId"),
+                preview_id: text(c, "PreviewImageId"),
+                selected_at: c.get("ClickTime").and_then(Value::as_u64).unwrap_or(0),
+            })
+        })
+        .collect()
 }
 
 /// Body of the cloud `Channel/Get5LcdInfoV2` request (POST, JSON).
@@ -525,7 +564,7 @@ mod tests {
                     "LcdIndependPos": 1,
                     "LcdList": [
                         { "LcdClockId": 57 },
-                        { "LcdSelectIndex": 0, "LcdClockId": 625, "ClockImagePixelId": "" },
+                        { "LcdSelectIndex": 0, "LcdClockId": 625, "ClockImagePixelId": "group1/M00/AB" },
                         {}, { "LcdClockId": 61 }, { "LcdClockId": 59 }
                     ]
                 }
@@ -545,6 +584,41 @@ mod tests {
             .map(|l| l.lcd_clock_id)
             .collect();
         assert_eq!(clocks, [57, 625, 0, 61, 59]);
+        assert_eq!(info.independence_list[1].lcd_list[1].clock_image_pixel_id, "group1/M00/AB");
+        assert_eq!(info.independence_list[1].lcd_list[0].clock_image_pixel_id, "");
+        assert_eq!(info.independence_list[1].lcd_list[1].lcd_select_index, 0);
+    }
+
+    #[test]
+    fn parses_clock_catalogues() {
+        // Trimmed real Get5LcdClockListV2 / GetClockList answers.
+        let json = json!({
+            "ReturnCode": 0,
+            "GroupList": [
+                { "GroupName": "Normal", "ClockList": [{
+                    "ClockId": 1527, "ClockName": "Duck Pop-up", "ClickTime": 1795956374275u64,
+                    "ImagePixelId": "group1/a.webp", "PreviewImageId": "group1/b.webp", "ClockType": 0
+                }]},
+                { "GroupName": "Game", "ClockList": [
+                    { "ClockId": 1061, "ClockName": "DOTA 2 ", "ClickTime": 0, "ImagePixelId": "group1/c" },
+                    { "ClockName": "no id" }
+                ]}
+            ]
+        });
+        let dials = parse_clock_catalogue(&json);
+        assert_eq!(dials.len(), 2);
+        assert_eq!(
+            dials[0],
+            CatalogDial {
+                clock_id: 1527,
+                name: "Duck Pop-up".into(),
+                image_id: "group1/a.webp".into(),
+                preview_id: "group1/b.webp".into(),
+                selected_at: 1795956374275,
+            }
+        );
+        assert_eq!((dials[1].name.as_str(), dials[1].preview_id.as_str(), dials[1].selected_at), ("DOTA 2", "", 0));
+        assert!(parse_clock_catalogue(&json!({ "ReturnCode": 0 })).is_empty());
     }
 
     // --- requests ----------------------------------------------------------

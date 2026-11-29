@@ -19,6 +19,10 @@ export interface SystemMetrics {
 
 export interface LcdInfo {
   lcd_clock_id: number;
+  /** Preview file of the dial on the Divoom file host; empty if none. */
+  clock_image_pixel_id: string;
+  /** 0 a dial, 1 the gallery, 3 a community picture. */
+  lcd_select_index: number;
 }
 
 export interface LcdIndependenceInfo {

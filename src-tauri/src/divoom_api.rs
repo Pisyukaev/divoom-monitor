@@ -9,10 +9,10 @@ use serde_json::Value;
 
 use crate::divoom_protocol::{
     check_cloud_response, check_device_response, device_post_url, get_5lcd_info_body,
-    parse_device_list, parse_lcd_info, with_local_token, CLOUD_BASE_URL, PATH_5LCD_INFO,
-    PATH_FIND_DEVICE,
+    parse_clock_catalogue, parse_device_list, parse_lcd_info, with_local_token, CLOUD_BASE_URL,
+    PATH_5LCD_INFO, PATH_CLOCK_LIST, PATH_FIND_DEVICE, PATH_WHOLE_CLOCK_LIST,
 };
-use crate::models::{DivoomDevice, LcdInfoResponse};
+use crate::models::{CatalogDial, DivoomDevice, LcdInfoResponse};
 
 pub const DEVICE_TIMEOUT: Duration = Duration::from_millis(500);
 pub const CLOUD_TIMEOUT: Duration = Duration::from_secs(10);
@@ -117,6 +117,23 @@ pub async fn get_5lcd_info_at(base_url: &str, device_id: u64) -> Result<LcdInfoR
         .await
         .map_err(|e| format!("Failed to get LCD info: {}", e))?;
     Ok(parse_lcd_info(&json, device_id))
+}
+
+/// The cloud's per-screen dial catalogue for a device (`Channel/GetClockList`).
+pub async fn get_clock_list_at(base_url: &str, device_id: u64) -> Result<Vec<CatalogDial>, String> {
+    let json = cloud_post(base_url, PATH_CLOCK_LIST, Some(&get_5lcd_info_body(device_id)))
+        .await
+        .map_err(|e| format!("Failed to get dial list: {}", e))?;
+    Ok(parse_clock_catalogue(&json))
+}
+
+/// The cloud's whole-device dial catalogue (`Channel/Get5LcdClockListV2`),
+/// with when each one was last picked.
+pub async fn get_whole_clock_list_at(base_url: &str, device_id: u64) -> Result<Vec<CatalogDial>, String> {
+    let json = cloud_post(base_url, PATH_WHOLE_CLOCK_LIST, Some(&get_5lcd_info_body(device_id)))
+        .await
+        .map_err(|e| format!("Failed to get whole dial list: {}", e))?;
+    Ok(parse_clock_catalogue(&json))
 }
 
 #[cfg(test)]
@@ -293,5 +310,39 @@ pub(crate) mod tests {
         let info = get_5lcd_info_at(&server.uri(), 300038420).await.unwrap();
         assert_eq!(info.lcd_independence, 978);
         assert_eq!(info.independence_list[0].lcd_list[0].lcd_clock_id, 625);
+    }
+
+    #[tokio::test]
+    async fn dial_catalogues_post_device_and_lcd_type() {
+        let server = MockServer::start().await;
+        let body = json!({ "DeviceId": 300340539, "DeviceType": "LCD" });
+        for (p, id) in [("/Channel/GetClockList", 1061), ("/Channel/Get5LcdClockListV2", 1527)] {
+            Mock::given(method("POST"))
+                .and(path(p))
+                .and(body_json(&body))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "ReturnCode": 0,
+                    "GroupList": [{ "ClockList": [{ "ClockId": id, "ClockName": "x" }] }]
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        assert_eq!(get_clock_list_at(&server.uri(), 300340539).await.unwrap()[0].clock_id, 1061);
+        assert_eq!(get_whole_clock_list_at(&server.uri(), 300340539).await.unwrap()[0].clock_id, 1527);
+    }
+
+    #[tokio::test]
+    async fn dial_catalogue_reports_cloud_error() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/Channel/GetClockList"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                json!({ "ReturnCode": 11, "ReturnMessage": "Token is not match" }),
+            ))
+            .mount(&server)
+            .await;
+        let err = get_clock_list_at(&server.uri(), 1).await.unwrap_err();
+        assert!(err.contains("Token is not match"), "{err}");
     }
 }

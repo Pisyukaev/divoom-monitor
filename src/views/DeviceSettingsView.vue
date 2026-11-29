@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Monitor, SwitchButton, Operation, Picture, Odometer, Trophy } from '@element-plus/icons-vue';
 
+import DeviceScreensNow from '../components/times-gate/DeviceScreensNow.vue';
 import { useDevices, isTimesGate } from '../composables/useDevices';
 import { invokeCommand } from '../api/times-gate';
 import { parseDeviceIp } from '../utils/device';
@@ -72,6 +73,8 @@ async function handleReboot() {
         </el-button>
       </div>
     </header>
+
+    <DeviceScreensNow v-if="showScreens && deviceIp" :device-ip="deviceIp" />
 
     <nav class="tabs" role="tablist">
       <router-link v-for="tab in tabs" :key="tab.key" :to="`/device/${routeId}/${tab.key}`" class="tab"
