@@ -23,6 +23,9 @@ const title = computed(() => device.value?.name ?? deviceIp.value ?? decodeURICo
 // Screens editor is Times Gate specific; show it for unknown devices too until discovery finishes.
 const showScreens = computed(() => !hasScanned.value || !device.value || isTimesGate(device.value));
 
+// The screen editor shows what is on the device in its own strip.
+const showScreensNow = computed(() => showScreens.value && route.name !== 'DisplaySettings');
+
 const tabs = computed(() => [
   { key: 'common', label: t('device.tabs.control'), icon: Operation },
   ...(showScreens.value ? [{ key: 'display', label: t('device.tabs.screens'), icon: Picture }] : []),
@@ -74,7 +77,7 @@ async function handleReboot() {
       </div>
     </header>
 
-    <DeviceScreensNow v-if="showScreens && deviceIp" :device-ip="deviceIp" />
+    <DeviceScreensNow v-if="showScreensNow && deviceIp" :device-ip="deviceIp" />
 
     <nav class="tabs" role="tablist">
       <router-link v-for="tab in tabs" :key="tab.key" :to="`/device/${routeId}/${tab.key}`" class="tab"

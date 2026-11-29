@@ -8,8 +8,13 @@ export interface TextElement {
   /** Font size in device pixels; DEFAULT_TEXT_SIZE when missing (older configs). */
   fontSize?: number;
   color?: string;
+  /** 1 left, 2 center, 3 right of `x` (TEXT_ALIGNMENT_OPTIONS). */
   alignment?: number;
-  textWidth: number;
+  /**
+   * Older configs only: the width of an area the text was aligned in. Now `x`
+   * is the text's anchor (see normalizeText in utils/screenRender.ts).
+   */
+  textWidth?: number;
   /**
    * Font of a live text (one with `{cpu}`-style placeholders), which the device
    * draws itself: an id from DEVICE_FONTS. `font`/`fontSize` apply to static texts only.

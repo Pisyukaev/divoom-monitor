@@ -1,14 +1,11 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Plus, Delete, Check, Odometer } from '@element-plus/icons-vue';
+import { Odometer } from '@element-plus/icons-vue';
+import type { InputInstance } from 'element-plus';
 import {
   TEXT_ALIGNMENT_OPTIONS,
   FONT_OPTIONS,
-  DEFAULT_TEXT_FONT,
-  DEFAULT_TEXT_ALIGNMENT,
-  DEFAULT_TEXT_SIZE,
-  DEFAULT_DEVICE_FONT,
   DEVICE_FONTS,
   LIVE_VALUES,
   MIN_TEXT_SIZE,
@@ -18,58 +15,34 @@ import {
   SCREEN_SIZE,
   deviceFont,
   isLiveText,
+  realignText,
   textAlignment,
   textFont,
   textSize,
 } from '../../utils/screenRender';
 import type { TextElement as TextElementType } from '../../types/screen';
 
+/** Settings of one text on a screen; every change is applied at once. */
 const { t } = useI18n();
 
 const props = defineProps<{
-  /** Text selected on the preview; null = the form creates a new one. */
-  text: TextElementType | null;
-  /** Free TextIds for new texts. */
-  textIds: number[];
+  text: TextElementType;
+  /** Focus the text field and select its content when shown (a text just added). */
+  autofocus?: boolean;
 }>();
 
 const emit = defineEmits<{
-  'add:text': [text: TextElementType];
-  /** Every edit of the selected text, applied live. */
   'update:text': [text: TextElementType];
-  deselect: [];
-  delete: [textId: number];
 }>();
 
-function blankText(): TextElementType {
-  return {
-    id: 0,
-    content: '',
-    x: 0,
-    y: 0,
-    font: DEFAULT_TEXT_FONT,
-    fontSize: DEFAULT_TEXT_SIZE,
-    color: '#FFFFFF',
-    alignment: DEFAULT_TEXT_ALIGNMENT,
-    textWidth: SCREEN_SIZE,
-    deviceFont: DEFAULT_DEVICE_FONT,
-  };
-}
-
-const draft = ref<TextElementType>(blankText());
-
-const isEditing = computed(() => props.text !== null);
 /** Values shown in the form; older configs' font/alignment/size are shown as they are drawn. */
-const current = computed<TextElementType>(() => {
-  const text = props.text ?? draft.value;
-  return {
-    ...text,
-    font: textFont(text.font),
-    fontSize: textSize(text),
-    alignment: textAlignment(text.alignment),
-    deviceFont: deviceFont(text.deviceFont),
-  };
-});
+const current = computed<TextElementType>(() => ({
+  ...props.text,
+  font: textFont(props.text.font),
+  fontSize: textSize(props.text),
+  alignment: textAlignment(props.text.alignment),
+  deviceFont: deviceFont(props.text.deviceFont),
+}));
 
 /** Drawn and updated by the device itself (see utils/screenRender.ts). */
 const isLive = computed(() => isLiveText(current.value));
@@ -82,41 +55,30 @@ function insertValue(key: string) {
   change('content', current.value.content + placeholderOf(key));
 }
 
-const canAdd = computed(() => current.value.content.trim() !== '' && props.textIds.length > 0);
+/** A new alignment keeps the text where it is; only how it grows changes. */
+function changeAlignment(alignment: number) {
+  emit('update:text', realignText(current.value, alignment));
+}
 
 function change<K extends keyof TextElementType>(key: K, value: TextElementType[K] | null | undefined) {
   if (value === null || value === undefined) return;
-  const next = { ...current.value, [key]: value };
-  if (isEditing.value) emit('update:text', next);
-  else draft.value = next;
+  emit('update:text', { ...current.value, [key]: value });
 }
 
-function add() {
-  const id = props.textIds[0];
-  if (!canAdd.value || id === undefined) return;
-  emit('add:text', { ...current.value, id, content: current.value.content.trim() });
-  draft.value = {
-    ...blankText(),
-    font: current.value.font,
-    fontSize: current.value.fontSize,
-    color: current.value.color,
-    deviceFont: current.value.deviceFont,
-  };
-}
+const input = ref<InputInstance | null>(null);
+
+onMounted(() => {
+  if (!props.autofocus) return;
+  input.value?.focus();
+  input.value?.select();
+});
 </script>
 
 <template>
   <div class="text-editor">
-    <div class="header">
-      <span class="app-card-title">
-        {{ isEditing ? t('textElement.editing') : t('textElement.newText') }}
-      </span>
-      <span v-if="!isEditing" class="app-muted hint">{{ t('textElement.selectHint') }}</span>
-    </div>
-
     <div class="row">
-      <el-input :model-value="current.content" :placeholder="t('textElement.textContent')" maxlength="511" clearable
-        @update:model-value="(v: string) => change('content', v)" @keyup.enter="!isEditing && add()" />
+      <el-input ref="input" :model-value="current.content" :placeholder="t('textElement.textContent')" maxlength="511"
+        @update:model-value="(v: string) => change('content', v)" />
       <el-color-picker :model-value="current.color" @update:model-value="(v) => change('color', v?.toUpperCase())" />
       <el-dropdown trigger="click" @command="insertValue">
         <el-button :icon="Odometer">{{ t('textElement.insertValue') }}</el-button>
@@ -163,38 +125,16 @@ function add() {
         <el-input-number :model-value="current.y" :min="0" :max="SCREEN_SIZE - 1" controls-position="right"
           @update:model-value="(v) => change('y', v)" />
       </label>
-      <label class="field wide">
+      <!-- The device draws live values from the left only. -->
+      <label v-if="!isLive" class="field wide">
         <span class="app-muted label">{{ t('textElement.alignment') }}</span>
         <el-segmented :model-value="current.alignment" :options="TEXT_ALIGNMENT_OPTIONS.map((o) => ({
           label: t(`textElement.${o.labelKey}`), value: o.value,
-        }))" @change="(v: number) => change('alignment', v)" />
-      </label>
-      <label class="field wide">
-        <span class="app-muted label">{{ t('textElement.textWidth') }}</span>
-        <div class="width-row">
-          <el-slider :model-value="current.textWidth" :min="16" :max="SCREEN_SIZE"
-            @update:model-value="(v) => change('textWidth', Array.isArray(v) ? v[0] : v)" />
-          <span class="width-value">{{ current.textWidth }}</span>
-        </div>
+        }))" @change="changeAlignment" />
       </label>
     </div>
 
     <p class="app-muted note">{{ isLive ? t('textElement.liveNote') : t('textElement.drawNote') }}</p>
-
-    <div class="actions">
-      <template v-if="isEditing && text">
-        <el-button :icon="Delete" type="danger" plain @click="emit('delete', text.id)">
-          {{ t('textElement.delete') }}
-        </el-button>
-        <el-button :icon="Check" type="primary" @click="emit('deselect')">{{ t('textElement.done') }}</el-button>
-      </template>
-      <template v-else>
-        <span v-if="textIds.length === 0" class="app-muted note">{{ t('textElement.noFreeIds') }}</span>
-        <el-button :icon="Plus" type="primary" :disabled="!canAdd" @click="add">
-          {{ t('textElement.addText') }}
-        </el-button>
-      </template>
-    </div>
   </div>
 </template>
 
@@ -203,16 +143,6 @@ function add() {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.header {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.hint {
-  font-size: 12px;
 }
 
 .row {
@@ -249,24 +179,6 @@ function add() {
   width: 100%;
 }
 
-.width-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding-left: 8px;
-}
-
-.width-row .el-slider {
-  flex: 1;
-}
-
-.width-value {
-  min-width: 32px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-
 .label {
   font-size: 12px;
 }
@@ -280,12 +192,5 @@ function add() {
 .note {
   margin: 0;
   font-size: 12px;
-}
-
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
 }
 </style>
