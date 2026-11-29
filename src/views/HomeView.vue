@@ -3,6 +3,7 @@ import { onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Refresh, ArrowRight, Search } from '@element-plus/icons-vue';
 
+import DeviceCardScreens from '../components/times-gate/DeviceCardScreens.vue';
 import { useDevices, getDeviceRouteId, isTimesGate } from '../composables/useDevices';
 
 const { t } = useI18n();
@@ -32,7 +33,8 @@ onMounted(() => {
       <router-link v-for="device in devices" :key="getDeviceRouteId(device)" :to="`/device/${getDeviceRouteId(device)}`"
         class="device-card app-card">
         <div class="device-visual">
-          <div class="screens" :class="{ multi: isTimesGate(device) }">
+          <DeviceCardScreens v-if="isTimesGate(device) && device.ip_address" :device-ip="device.ip_address" />
+          <div v-else class="screens" :class="{ multi: isTimesGate(device) }">
             <span v-for="n in isTimesGate(device) ? 5 : 1" :key="n" class="screen" />
           </div>
         </div>
