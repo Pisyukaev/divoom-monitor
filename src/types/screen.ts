@@ -64,6 +64,28 @@ export interface DeviceScreen {
 export interface DialPreview {
   /** 0 when the LCD has no dial. */
   clock_id: number;
+  /** `LcdSelectIndex`: 0 a dial, 1 the gallery, 3 a community picture. */
+  select_index: number;
+  name: string | null;
   /** `data:` URL (PNG, or GIF if animated); null if the cloud has no preview. */
   image: string | null;
+}
+
+/** The whole-device dial picked last in the Divoom app (`WholeDial` in dial_preview.rs). */
+export interface WholeDial {
+  clock_id: number;
+  name: string;
+  /** When it was picked, ms since epoch. */
+  selected_at: number;
+  /** One `data:` URL per screen; empty if the cloud has no preview. */
+  screens: string[];
+}
+
+/** `DialPreviews` in dial_preview.rs. */
+export interface DialPreviews {
+  /** The set of per-screen dials in use (`LcdIndependence`). */
+  independence: number;
+  screens: DialPreview[];
+  /** May be on the device or not: the cloud doesn't say (see DeviceScreensNow.vue). */
+  whole: WholeDial | null;
 }

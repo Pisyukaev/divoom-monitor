@@ -41,6 +41,15 @@ const tokenRequiredIps = new Set(['192.168.1.42']);
 const localTokens = new Map<string, number>();
 
 const lcdClocks = [625, 137, 12, 0, 1061];
+const dialNames: Record<number, string> = { 12: 'Neon Clock', 137: 'Neon Time', 1061: 'DOTA 2' };
+// Whole-device dial: `__mockWholeDial()` picks it (as in the Divoom app),
+// `__mockPerScreenDials()` goes back to per-screen dials (a new set).
+let wholePickedAt = 0;
+let lcdIndependence = 1;
+Object.assign(window as unknown as Record<string, unknown>, {
+  __mockWholeDial: () => { wholePickedAt = Date.now(); },
+  __mockPerScreenDials: () => { lcdIndependence += 1; },
+});
 let closeToTray = true;
 let autostart = false;
 
@@ -262,10 +271,23 @@ export function installTauriMock() {
       }
       case 'get_dial_previews':
         await delay(400);
-        return lcdClocks.map((id) => ({ clock_id: id, image: id && id !== 625 ? mockDialDataUrl(id) : null }));
-      case 'get_dial_names':
-        await delay(300);
-        return { 12: 'Neon Clock', 137: 'Neon Time', 625: 'PC Monitor' };
+        return {
+          independence: lcdIndependence,
+          screens: lcdClocks.map((id) => ({
+            clock_id: id,
+            select_index: 0,
+            name: dialNames[id] ?? null,
+            image: id && id !== 625 ? mockDialDataUrl(id) : null,
+          })),
+          whole: wholePickedAt
+            ? {
+              clock_id: 1527,
+              name: 'Duck Pop-up',
+              selected_at: wholePickedAt,
+              screens: [3001, 3002, 3003, 3004, 3005].map(mockDialDataUrl),
+            }
+            : null,
+        };
       case 'get_device_screens':
         return deviceScreens(args.ipAddress as string);
       case 'get_lcd_info':
@@ -275,7 +297,7 @@ export function installTauriMock() {
           channel_type: 1,
           lcd_independence: 1,
           independence_list: [
-            { lcd_independence: 1, lcd_list: lcdClocks.map((id) => ({ lcd_clock_id: id, clock_image_pixel_id: id ? `group1/mock/${id}` : '' })) },
+            { lcd_independence: 1, lcd_list: lcdClocks.map((id) => ({ lcd_clock_id: id, clock_image_pixel_id: id ? `group1/mock/${id}` : '', lcd_select_index: 0 })) },
           ],
         };
       case 'activate_pc_monitor':

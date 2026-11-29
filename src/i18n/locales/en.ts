@@ -160,6 +160,11 @@ export default {
     image: 'Picture from the app',
     live: 'Live values',
     dial: 'Dial #{id}',
+    community: 'Community picture',
+    gallery: 'Gallery',
+    modeWhole: 'Whole: {name}',
+    modeScreens: 'Per-screen',
+    modeHint: 'The Divoom cloud doesn\'t report going back to the same set of per-screen dials. If the previews don\'t match the device, switch the mode here.',
   },
   screenManager: {
     title: 'Times Gate screens',

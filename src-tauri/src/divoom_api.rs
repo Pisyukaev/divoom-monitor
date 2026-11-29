@@ -8,12 +8,11 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::divoom_protocol::{
-    check_cloud_response, check_device_response, device_post_url, dial_list_body,
-    get_5lcd_info_body, parse_device_list, parse_dial_list, parse_dial_types, parse_lcd_info,
-    with_local_token, CLOUD_BASE_URL, PATH_5LCD_INFO, PATH_DIAL_LIST, PATH_DIAL_TYPES,
-    PATH_FIND_DEVICE,
+    check_cloud_response, check_device_response, device_post_url, get_5lcd_info_body,
+    parse_clock_catalogue, parse_device_list, parse_lcd_info, with_local_token, CLOUD_BASE_URL,
+    PATH_5LCD_INFO, PATH_CLOCK_LIST, PATH_FIND_DEVICE, PATH_WHOLE_CLOCK_LIST,
 };
-use crate::models::{DivoomDevice, LcdInfoResponse};
+use crate::models::{CatalogDial, DivoomDevice, LcdInfoResponse};
 
 pub const DEVICE_TIMEOUT: Duration = Duration::from_millis(500);
 pub const CLOUD_TIMEOUT: Duration = Duration::from_secs(10);
@@ -120,52 +119,21 @@ pub async fn get_5lcd_info_at(base_url: &str, device_id: u64) -> Result<LcdInfoR
     Ok(parse_lcd_info(&json, device_id))
 }
 
-/// Names of all dials by ClockId, from every category of the cloud's catalogue.
-/// That is dozens of requests: the cloud answers "429 Too Many Requests" to
-/// parallel ones, so they go one by one with a pause, and a failed page is
-/// retried once before its category is skipped.
-pub async fn get_dial_names_at(base_url: &str) -> Result<HashMap<u64, String>, String> {
-    get_dial_names_paced(base_url, Duration::from_millis(250)).await
+/// The cloud's per-screen dial catalogue for a device (`Channel/GetClockList`).
+pub async fn get_clock_list_at(base_url: &str, device_id: u64) -> Result<Vec<CatalogDial>, String> {
+    let json = cloud_post(base_url, PATH_CLOCK_LIST, Some(&get_5lcd_info_body(device_id)))
+        .await
+        .map_err(|e| format!("Failed to get dial list: {}", e))?;
+    Ok(parse_clock_catalogue(&json))
 }
 
-async fn get_dial_names_paced(
-    base_url: &str,
-    pause: Duration,
-) -> Result<HashMap<u64, String>, String> {
-    const MAX_PAGES: u32 = 20;
-    let types = cloud_post(base_url, PATH_DIAL_TYPES, Some(&serde_json::json!({})))
+/// The cloud's whole-device dial catalogue (`Channel/Get5LcdClockListV2`),
+/// with when each one was last picked.
+pub async fn get_whole_clock_list_at(base_url: &str, device_id: u64) -> Result<Vec<CatalogDial>, String> {
+    let json = cloud_post(base_url, PATH_WHOLE_CLOCK_LIST, Some(&get_5lcd_info_body(device_id)))
         .await
-        .map_err(|e| format!("Failed to get dial types: {}", e))?;
-    let mut names = HashMap::new();
-    for dial_type in parse_dial_types(&types) {
-        let mut seen = 0u64;
-        for page in 1..=MAX_PAGES {
-            let body = dial_list_body(&dial_type, page);
-            tokio::time::sleep(pause).await;
-            let json = match cloud_post(base_url, PATH_DIAL_LIST, Some(&body)).await {
-                Ok(json) => json,
-                Err(_) => {
-                    tokio::time::sleep(pause * 4).await;
-                    match cloud_post(base_url, PATH_DIAL_LIST, Some(&body)).await {
-                        Ok(json) => json,
-                        Err(_) => break,
-                    }
-                }
-            };
-            let (dials, total) = parse_dial_list(&json);
-            if dials.is_empty() {
-                break;
-            }
-            seen += dials.len() as u64;
-            for (id, name) in dials {
-                names.entry(id).or_insert(name);
-            }
-            if seen >= total {
-                break;
-            }
-        }
-    }
-    Ok(names)
+        .map_err(|e| format!("Failed to get whole dial list: {}", e))?;
+    Ok(parse_clock_catalogue(&json))
 }
 
 #[cfg(test)]
@@ -345,38 +313,36 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn dial_names_walk_pages_and_skip_failing_categories() {
+    async fn dial_catalogues_post_device_and_lcd_type() {
+        let server = MockServer::start().await;
+        let body = json!({ "DeviceId": 300340539, "DeviceType": "LCD" });
+        for (p, id) in [("/Channel/GetClockList", 1061), ("/Channel/Get5LcdClockListV2", 1527)] {
+            Mock::given(method("POST"))
+                .and(path(p))
+                .and(body_json(&body))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "ReturnCode": 0,
+                    "GroupList": [{ "ClockList": [{ "ClockId": id, "ClockName": "x" }] }]
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        assert_eq!(get_clock_list_at(&server.uri(), 300340539).await.unwrap()[0].clock_id, 1061);
+        assert_eq!(get_whole_clock_list_at(&server.uri(), 300340539).await.unwrap()[0].clock_id, 1527);
+    }
+
+    #[tokio::test]
+    async fn dial_catalogue_reports_cloud_error() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/Channel/GetDialType"))
+            .and(path("/Channel/GetClockList"))
             .respond_with(ResponseTemplate::new(200).set_body_json(
-                json!({ "ReturnCode": 0, "DialTypeList": ["Game", "Broken"] }),
+                json!({ "ReturnCode": 11, "ReturnMessage": "Token is not match" }),
             ))
             .mount(&server)
             .await;
-        let page = |p: u32, list: serde_json::Value| {
-            Mock::given(method("POST"))
-                .and(path("/Channel/GetDialList"))
-                .and(body_json(json!({ "DialType": "Game", "Page": p })))
-                .respond_with(ResponseTemplate::new(200).set_body_json(
-                    json!({ "ReturnCode": 0, "DialList": list, "TotalNum": 3 }),
-                ))
-        };
-        page(1, json!([{ "ClockId": 1061, "Name": "DOTA 2" }, { "ClockId": 90, "Name": "LoL" }]))
-            .mount(&server)
-            .await;
-        page(2, json!([{ "ClockId": 92, "Name": "Overwatch " }])).mount(&server).await;
-        Mock::given(method("POST"))
-            .and(path("/Channel/GetDialList"))
-            .and(body_json(json!({ "DialType": "Broken", "Page": 1 })))
-            .respond_with(ResponseTemplate::new(429))
-            .expect(2) // tried, then retried once
-            .mount(&server)
-            .await;
-
-        let names = get_dial_names_paced(&server.uri(), Duration::ZERO).await.unwrap();
-        assert_eq!(names.len(), 3);
-        assert_eq!(names[&1061], "DOTA 2");
-        assert_eq!(names[&92], "Overwatch");
+        let err = get_clock_list_at(&server.uri(), 1).await.unwrap_err();
+        assert!(err.contains("Token is not match"), "{err}");
     }
 }

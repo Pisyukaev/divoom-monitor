@@ -2,26 +2,37 @@
 import { ref, computed, watch, onUnmounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { getDeviceScreens, getDialNames, getDialPreviews } from '../../api/times-gate';
+import { getDeviceScreens, getDialPreviews } from '../../api/times-gate';
 import { PC_MONITOR_CLOCK_ID } from '../../constants';
-import type { DeviceScreen, DialPreview } from '../../types/screen';
+import type { DeviceScreen, DialPreviews } from '../../types/screen';
 import { renderDeviceScreen } from '../../utils/deviceScreenRender';
 
 /**
- * The five screens as they are on the device now. Two sources:
- * - the dial selected on each screen (in the Divoom app), with its preview
- *   from the Divoom cloud (`get_dial_previews`, src-tauri/src/dial_preview.rs);
- * - what this app sent over it: a picture or a live screen
+ * The five screens as they are on the device now. Sources:
+ * - the dials picked in the Divoom app, with previews from the Divoom cloud
+ *   (`get_dial_previews`, src-tauri/src/dial_preview.rs): per-screen dials,
+ *   and the whole-device dial ("normal dial") picked last;
+ * - what this app sent over them: a picture or a live screen
  *   (`get_device_screens`, src-tauri/src/screen_state.rs).
- * A picture the app sent covers the dial until the cloud reports a different
- * dial on that screen (picked in the Divoom app after the send).
+ *
+ * The cloud doesn't say which of the two dial modes is on, so the newer
+ * event wins: the whole dial's pick time against the last change of the
+ * per-screen dials seen here. Likewise a picture the app sent wins until a
+ * dial is picked after it. What was seen is kept in localStorage
+ * (`dial_state_<ip>`); on the first sight of a device only a whole dial
+ * picked from then on is shown.
+ *
+ * Going back to the same set of per-screen dials changes nothing in the
+ * cloud (nor in the device's answers), so it can't be noticed: the header has
+ * a whole / per-screen switch, which counts as such an event.
  */
 const props = defineProps<{ deviceIp: string }>();
 
 const SCREEN_COUNT = 5;
 const SCREENS_POLL_MS = 2000;
-/** Each poll is two cloud requests; dials change rarely. */
-const DIALS_POLL_MS = 15000;
+/** Each poll is three small cloud requests. */
+const DIALS_POLL_MS = 5000;
+const STATE_PREFIX = 'dial_state_';
 
 const { t } = useI18n();
 
@@ -34,33 +45,41 @@ interface AppScreen {
 }
 
 interface DialState {
-  ids: number[];
-  /** Date.now() when the cloud first reported a different dial on each screen, 0 if not seen. */
+  /** Per screen: what the cloud reported, to notice changes. */
+  keys: string[];
+  /** Per screen: Date.now() when it last changed, 0 if never seen changing. */
   changedAt: number[];
+  /** When the per-screen dials (or their set) last changed; first sight counts. */
+  lcdChangedAt: number;
+  independence: number;
 }
 
-/** Last seen dials per device, kept across page visits to notice changes. */
-const dialStates = new Map<string, DialState>();
-/**
- * Dial names are only needed for dials without a cloud preview. The catalogue
- * takes the cloud dozens of slow requests, so it is asked once per run and the
- * names are kept in localStorage.
- */
-const NAMES_KEY = 'dial_names';
-let namesRequested = false;
-
-function storedNames(): Record<string, string> {
+function loadState(ip: string): DialState | null {
   try {
-    return JSON.parse(localStorage.getItem(NAMES_KEY) ?? '{}');
+    return JSON.parse(localStorage.getItem(STATE_PREFIX + ip) ?? 'null');
   } catch {
-    return {};
+    return null;
   }
 }
 
+/** Updates what was seen of the device's dials with a new cloud reading. */
+function nextState(prev: DialState | null, previews: DialPreviews, now: number): DialState {
+  const keys = Array.from({ length: SCREEN_COUNT }, (_, i) => {
+    const p = previews.screens[i];
+    // A new community picture keeps its ClockId: its preview tells it apart.
+    return p ? `${p.clock_id}:${p.select_index}:${p.image?.length ?? 0}` : '';
+  });
+  if (!prev) {
+    return { keys, changedAt: Array(SCREEN_COUNT).fill(0), lcdChangedAt: now, independence: previews.independence };
+  }
+  const changedAt = keys.map((k, i) => (k !== prev.keys[i] ? now : (prev.changedAt[i] ?? 0)));
+  const changed = previews.independence !== prev.independence || keys.some((k, i) => k !== prev.keys[i]);
+  return { keys, changedAt, lcdChangedAt: changed ? now : prev.lcdChangedAt, independence: previews.independence };
+}
+
 const appScreens = ref<(AppScreen | null)[]>(Array(SCREEN_COUNT).fill(null));
-const dials = ref<DialPreview[] | null>(null);
-const changedAt = ref<number[]>(Array(SCREEN_COUNT).fill(0));
-const names = ref<Record<string, string>>(storedNames());
+const dials = ref<DialPreviews | null>(null);
+const dialState = ref<DialState | null>(null);
 const dialsLoading = ref(true);
 
 function screenKey(screen: DeviceScreen): string {
@@ -111,15 +130,10 @@ async function refreshDials() {
   try {
     const previews = await getDialPreviews(ip);
     if (seq !== dialsSeq) return;
-    const now = Date.now();
-    const state = dialStates.get(ip);
-    const ids = previews.map((p) => p.clock_id);
-    const changed = Array.from({ length: SCREEN_COUNT }, (_, i) =>
-      state && state.ids[i] !== ids[i] ? now : (state?.changedAt[i] ?? 0));
-    dialStates.set(ip, { ids, changedAt: changed });
+    const state = nextState(loadState(ip), previews, Date.now());
+    localStorage.setItem(STATE_PREFIX + ip, JSON.stringify(state));
+    dialState.value = state;
     dials.value = previews;
-    changedAt.value = changed;
-    if (previews.some((p) => p.clock_id && !p.image && !names.value[String(p.clock_id)])) loadNames();
   } catch (e) {
     // Offline or not in the cloud: only what the app sent is shown.
     console.error(`Failed to get dials of ${ip}:`, e);
@@ -131,28 +145,14 @@ async function refreshDials() {
   }
 }
 
-async function loadNames() {
-  if (namesRequested) return;
-  namesRequested = true;
-  try {
-    // Merged: a category the cloud skipped this time keeps last run's names.
-    const merged = { ...storedNames(), ...(await getDialNames()) };
-    localStorage.setItem(NAMES_KEY, JSON.stringify(merged));
-    names.value = merged;
-  } catch (e) {
-    console.error('Failed to get dial names:', e);
-  }
-}
-
 watch(
   () => props.deviceIp,
   (ip) => {
     clearTimeout(screensTimer);
     clearTimeout(dialsTimer);
     appScreens.value = Array(SCREEN_COUNT).fill(null);
-    const state = dialStates.get(ip);
     dials.value = null;
-    changedAt.value = state?.changedAt ?? Array(SCREEN_COUNT).fill(0);
+    dialState.value = loadState(ip);
     dialsLoading.value = true;
     refreshScreens();
     refreshDials();
@@ -173,34 +173,73 @@ interface Tile {
   placeholder: string;
 }
 
-function dialName(clockId: number): string {
-  return names.value[String(clockId)]
-    ?? (clockId === PC_MONITOR_CLOCK_ID ? 'PC Monitor' : t('deviceScreens.dial', { id: clockId }));
+function dialName(clockId: number, name?: string | null): string {
+  return name || (clockId === PC_MONITOR_CLOCK_ID ? 'PC Monitor' : t('deviceScreens.dial', { id: clockId }));
 }
+
+/** The whole-device dial, if it was picked after the per-screen dials last changed. */
+const wholeDial = computed(() => {
+  const whole = dials.value?.whole;
+  const state = dialState.value;
+  return whole && state && whole.selected_at > state.lcdChangedAt ? whole : null;
+});
+
+type DialMode = 'whole' | 'screens';
+
+/**
+ * The header switch: says which mode the device is in when the app can't
+ * tell. Choosing "per-screen" counts as a per-screen change now; choosing
+ * "whole" moves the last per-screen change to just before the whole dial's pick.
+ */
+const dialMode = computed<DialMode>({
+  get: () => (wholeDial.value ? 'whole' : 'screens'),
+  set: (mode) => {
+    const whole = dials.value?.whole;
+    const state = dialState.value;
+    if (!whole || !state) return;
+    const lcdChangedAt = mode === 'whole'
+      ? Math.min(state.lcdChangedAt, whole.selected_at - 1)
+      : Math.max(Date.now(), whole.selected_at + 1);
+    const next = { ...state, lcdChangedAt };
+    localStorage.setItem(STATE_PREFIX + props.deviceIp, JSON.stringify(next));
+    dialState.value = next;
+  },
+});
 
 const tiles = computed<Tile[]>(() =>
   Array.from({ length: SCREEN_COUNT }, (_, i) => {
     const app = appScreens.value[i];
-    const dial = dials.value?.[i];
+    const whole = wholeDial.value;
+    const dial = dials.value?.screens[i];
+    // When a dial was last put on this screen in the Divoom app.
+    const dialChangedAt = whole ? whole.selected_at : (dialState.value?.changedAt[i] ?? 0);
     // A dial the app selected (PC Monitor, dials put back after a game) is
     // shown from the cloud like any other; the app only adds pictures.
     const appContent = app && app.screen.kind !== 'dial' ? app : null;
 
-    if (appContent && !(changedAt.value[i] > appContent.sentAt)) {
+    if (appContent && !(dialChangedAt > appContent.sentAt)) {
       return {
         picture: appContent.picture,
         caption: appContent.screen.kind === 'live' ? t('deviceScreens.live') : t('deviceScreens.image'),
         placeholder: '',
       };
     }
+    if (whole) {
+      return { picture: whole.screens[i] ?? null, caption: whole.name, placeholder: t('deviceScreens.noPreview') };
+    }
     if (dial && dial.clock_id) {
       // No cloud preview for PC Monitor: draw the values the app pushes.
       const pcFallback = !dial.image && app?.screen.kind === 'dial' && app.screen.clock_id === dial.clock_id
         ? app.picture
         : null;
+      const caption = dial.select_index === 3
+        ? t('deviceScreens.community')
+        : dial.select_index === 1 && !dial.name
+          ? t('deviceScreens.gallery')
+          : dialName(dial.clock_id, dial.name);
       return {
         picture: dial.image ?? pcFallback,
-        caption: dialName(dial.clock_id),
+        caption,
         placeholder: t('deviceScreens.noPreview'),
       };
     }
@@ -230,6 +269,12 @@ const tiles = computed<Tile[]>(() =>
         <div class="app-card-title">{{ t('deviceScreens.title') }}</div>
         <div class="app-muted hint">{{ t('deviceScreens.hint') }}</div>
       </div>
+      <el-tooltip v-if="dials?.whole" :content="t('deviceScreens.modeHint')" placement="bottom">
+        <el-segmented v-model="dialMode" size="small" :options="[
+          { label: t('deviceScreens.modeWhole', { name: dials.whole.name }), value: 'whole' },
+          { label: t('deviceScreens.modeScreens'), value: 'screens' },
+        ]" />
+      </el-tooltip>
     </div>
     <div class="app-card-body">
       <div class="strip">
@@ -253,6 +298,7 @@ const tiles = computed<Tile[]>(() =>
   font-size: 13px;
   margin-top: 2px;
 }
+
 
 .strip {
   display: flex;

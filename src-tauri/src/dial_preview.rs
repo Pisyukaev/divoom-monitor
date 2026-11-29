@@ -17,6 +17,13 @@
 //!   is a BE u32 size and LZO1X data that unpacks to RGB in 16 × 16 tiles.
 //!
 //! Some LCDs have no preview id (e.g. an album); the UI shows the dial's name.
+//!
+//! Whole-device dials ("normal dial" in the Divoom app, one design over all
+//! five screens) are not in `Get5LcdInfoV2` (`ChannelType` stays 1). They come
+//! from `Channel/Get5LcdClockListV2`: each has a `ClickTime` (when it was last
+//! picked) and a `PreviewImageId`, a WebP of the five screens side by side.
+//! Names come from that list and `Channel/GetClockList` (per-screen dials).
+//! Both answer without an account token; they are not in the official docs.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -28,10 +35,10 @@ use image::codecs::gif::{GifEncoder, Repeat};
 use image::{Delay, Frame, ImageOutputFormat, Rgb, RgbImage, RgbaImage};
 use serde::Serialize;
 
-use crate::divoom_api::get_dial_names_at;
+use crate::divoom_api::{get_clock_list_at, get_whole_clock_list_at};
 use crate::divoom_protocol::{CLOUD_BASE_URL, FILE_BASE_URL};
 use crate::draw_commands::get_lcd_info_from;
-use crate::models::LcdInfoResponse;
+use crate::models::{CatalogDial, LcdInfo, LcdInfoResponse};
 
 const TILE: usize = 16;
 /// Previews are small; this keeps a broken file from allocating a lot.
@@ -362,19 +369,59 @@ async fn download(file_id: &str) -> Result<Vec<u8>, String> {
     Ok(bytes.to_vec())
 }
 
-/// Decoded previews by file id. A file that can't be decoded is kept as
-/// `None` so it isn't downloaded again every poll.
-fn cache() -> &'static Mutex<HashMap<String, Option<String>>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+fn is_webp(bytes: &[u8]) -> bool {
+    bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP"
 }
 
-async fn preview(file_id: &str) -> Option<String> {
-    if let Some(cached) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(file_id) {
-        return cached.clone();
+/// A preview file of one screen: pixel bean, or (newer dials) a WebP.
+fn screen_preview(bytes: &[u8]) -> Result<String, String> {
+    if is_webp(bytes) {
+        let img = image::load_from_memory(bytes).map_err(|e| format!("Failed to decode preview: {}", e))?;
+        return to_data_url(&Animation { width: img.width(), height: img.height(), frames: vec![img.to_rgb8()], speed: 0 });
+    }
+    decode(bytes).and_then(|a| to_data_url(&a))
+}
+
+/// A whole-device dial's preview is one picture of the five screens side by
+/// side (1450 × 266 for the dials seen): five squares as tall as the picture,
+/// evenly spaced. The rounded bezel drawn around each is trimmed off.
+fn split_screens(strip: &RgbImage) -> Result<Vec<RgbImage>, String> {
+    const SCREENS: u32 = 5;
+    let (w, h) = strip.dimensions();
+    if h == 0 || w < h * SCREENS {
+        return Err(format!("Unexpected whole dial preview size {}x{}", w, h));
+    }
+    let stride = (w - h) / (SCREENS - 1);
+    let inset = h * 4 / 100;
+    let side = h - 2 * inset;
+    Ok((0..SCREENS)
+        .map(|i| {
+            let square = image::imageops::crop_imm(strip, i * stride + inset, inset, side, side).to_image();
+            image::imageops::resize(&square, 128, 128, image::imageops::FilterType::Lanczos3)
+        })
+        .collect())
+}
+
+fn whole_preview(bytes: &[u8]) -> Result<Vec<String>, String> {
+    let strip = image::load_from_memory(bytes)
+        .map_err(|e| format!("Failed to decode preview: {}", e))?
+        .to_rgb8();
+    split_screens(&strip)?
+        .into_iter()
+        .map(|screen| to_data_url(&Animation { width: 128, height: 128, frames: vec![screen], speed: 0 }))
+        .collect()
+}
+
+/// Decoded previews by file id. A file that can't be decoded is kept as
+/// `None` so it isn't downloaded again every poll.
+type Cache<T> = Mutex<HashMap<String, Option<T>>>;
+
+async fn cached<T: Clone>(cache: &Cache<T>, file_id: &str, convert: fn(&[u8]) -> Result<T, String>) -> Option<T> {
+    if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(file_id) {
+        return hit.clone();
     }
     let result = match download(file_id).await {
-        Ok(bytes) => decode(&bytes).and_then(|a| to_data_url(&a)),
+        Ok(bytes) => convert(&bytes),
         // A network error is not cached: try again next time.
         Err(e) => {
             eprintln!("Dial preview {}: {}", file_id, e);
@@ -384,9 +431,44 @@ async fn preview(file_id: &str) -> Option<String> {
     if let Err(e) = &result {
         eprintln!("Dial preview {}: {}", file_id, e);
     }
-    let url = result.ok();
-    cache().lock().unwrap_or_else(|e| e.into_inner()).insert(file_id.to_string(), url.clone());
-    url
+    let value = result.ok();
+    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(file_id.to_string(), value.clone());
+    value
+}
+
+async fn preview(file_id: &str) -> Option<String> {
+    static CACHE: OnceLock<Cache<String>> = OnceLock::new();
+    cached(CACHE.get_or_init(Default::default), file_id, screen_preview).await
+}
+
+async fn whole_previews(file_id: &str) -> Option<Vec<String>> {
+    static CACHE: OnceLock<Cache<Vec<String>>> = OnceLock::new();
+    cached(CACHE.get_or_init(Default::default), file_id, whole_preview).await
+}
+
+/// Dial names by ClockId for a device, from both catalogues; fetched once per
+/// run (again if it failed).
+async fn dial_names(device_id: u64) -> HashMap<u64, String> {
+    static NAMES: OnceLock<Mutex<HashMap<u64, HashMap<u64, String>>>> = OnceLock::new();
+    let names = NAMES.get_or_init(Default::default);
+    if let Some(hit) = names.lock().unwrap_or_else(|e| e.into_inner()).get(&device_id) {
+        return hit.clone();
+    }
+    let (single, whole) = tokio::join!(
+        get_clock_list_at(CLOUD_BASE_URL, device_id),
+        get_whole_clock_list_at(CLOUD_BASE_URL, device_id)
+    );
+    let (Ok(single), Ok(whole)) = (single, whole) else {
+        return HashMap::new();
+    };
+    let map: HashMap<u64, String> = single
+        .into_iter()
+        .chain(whole)
+        .filter(|d| !d.name.is_empty())
+        .map(|d| (d.clock_id, d.name))
+        .collect();
+    names.lock().unwrap_or_else(|e| e.into_inner()).insert(device_id, map.clone());
+    map
 }
 
 /// The dial selected on one LCD; fields stay snake_case on the JS side.
@@ -394,45 +476,86 @@ async fn preview(file_id: &str) -> Option<String> {
 pub struct DialPreview {
     /// 0 when the LCD has no dial.
     pub clock_id: u64,
+    /// `LcdSelectIndex`: 0 a dial, 1 the gallery, 3 a community picture.
+    pub select_index: u64,
+    pub name: Option<String>,
     /// `data:` URL (PNG, or GIF if animated), if the cloud has a preview.
     pub image: Option<String>,
 }
 
+/// The whole-device dial picked last in the Divoom app.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct WholeDial {
+    pub clock_id: u64,
+    pub name: String,
+    /// When it was picked (ms since epoch, the cloud's clock).
+    pub selected_at: u64,
+    /// One `data:` URL per screen; empty if the cloud has no preview.
+    pub screens: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct DialPreviews {
+    /// The set of per-screen dials the device uses (`LcdIndependence`).
+    pub independence: u64,
+    pub screens: Vec<DialPreview>,
+    /// The cloud doesn't say whether this or the per-screen dials are on the
+    /// device now; the UI decides by what changed last.
+    pub whole: Option<WholeDial>,
+}
+
 /// The LCD list of the independence the device is showing (or the first).
-fn selected_lcds(info: &LcdInfoResponse) -> Vec<(u64, String)> {
+fn selected_lcds(info: &LcdInfoResponse) -> Vec<LcdInfo> {
     info.independence_list
         .iter()
         .find(|i| i.lcd_independence == info.lcd_independence)
         .or_else(|| info.independence_list.first())
-        .map(|i| {
-            i.lcd_list
-                .iter()
-                .map(|l| (l.lcd_clock_id, l.clock_image_pixel_id.clone()))
-                .collect()
-        })
+        .map(|i| i.lcd_list.clone())
         .unwrap_or_default()
 }
 
-/// The dials selected on the 5 LCDs, as the Divoom cloud reports them.
-#[tauri::command]
-pub async fn get_dial_previews(ip_address: String) -> Result<Vec<DialPreview>, String> {
-    let info = get_lcd_info_from(CLOUD_BASE_URL, &ip_address).await?;
-    let mut previews = Vec::new();
-    for (clock_id, file_id) in selected_lcds(&info) {
-        let image = if file_id.is_empty() { None } else { preview(&file_id).await };
-        previews.push(DialPreview { clock_id, image });
-    }
-    Ok(previews)
+/// The whole-device dial with the latest `ClickTime`, if any was ever picked.
+fn last_picked(whole: Vec<CatalogDial>) -> Option<CatalogDial> {
+    whole.into_iter().filter(|d| d.selected_at > 0).max_by_key(|d| d.selected_at)
 }
 
-/// Dial names by ClockId, from the cloud's dial catalogue (fetched once).
+/// The dials selected on the device, as the Divoom cloud reports them.
 #[tauri::command]
-pub async fn get_dial_names() -> Result<HashMap<u64, String>, String> {
-    static NAMES: tokio::sync::OnceCell<HashMap<u64, String>> = tokio::sync::OnceCell::const_new();
-    NAMES
-        .get_or_try_init(|| get_dial_names_at(CLOUD_BASE_URL))
-        .await
-        .cloned()
+pub async fn get_dial_previews(ip_address: String) -> Result<DialPreviews, String> {
+    let info = get_lcd_info_from(CLOUD_BASE_URL, &ip_address).await?;
+    let (names, whole) = tokio::join!(
+        dial_names(info.device_id),
+        get_whole_clock_list_at(CLOUD_BASE_URL, info.device_id)
+    );
+
+    let mut screens = Vec::new();
+    for lcd in selected_lcds(&info) {
+        let image = if lcd.clock_image_pixel_id.is_empty() {
+            None
+        } else {
+            preview(&lcd.clock_image_pixel_id).await
+        };
+        screens.push(DialPreview {
+            clock_id: lcd.lcd_clock_id,
+            select_index: lcd.lcd_select_index,
+            name: names.get(&lcd.lcd_clock_id).cloned(),
+            image,
+        });
+    }
+
+    let whole = match whole.ok().and_then(last_picked) {
+        Some(dial) => {
+            let screens = if dial.preview_id.is_empty() {
+                Vec::new()
+            } else {
+                whole_previews(&dial.preview_id).await.unwrap_or_default()
+            };
+            Some(WholeDial { clock_id: dial.clock_id, name: dial.name, selected_at: dial.selected_at, screens })
+        }
+        None => None,
+    };
+
+    Ok(DialPreviews { independence: info.lcd_independence, screens, whole })
 }
 
 #[cfg(test)]
@@ -586,15 +709,67 @@ mod tests {
     async fn real_device_previews() {
         let ip = std::env::var("DIVOOM_IP").expect("DIVOOM_IP");
         let dir = std::path::PathBuf::from(std::env::var("DIAL_PREVIEW_DIR").expect("DIAL_PREVIEW_DIR"));
-        let names = get_dial_names().await.unwrap();
-        for (i, p) in get_dial_previews(ip).await.unwrap().into_iter().enumerate() {
-            println!("screen {}: dial {} {:?}, preview: {}", i + 1, p.clock_id, names.get(&p.clock_id), p.image.is_some());
-            if let Some(url) = p.image {
-                let (mime, b64) = url.split_once(";base64,").unwrap();
-                let ext = if mime.ends_with("gif") { "gif" } else { "png" };
-                std::fs::write(dir.join(format!("screen{}.{}", i + 1, ext)), general_purpose::STANDARD.decode(b64).unwrap()).unwrap();
+        let write = |name: String, url: &str| {
+            let (mime, b64) = url.split_once(";base64,").unwrap();
+            let ext = if mime.ends_with("gif") { "gif" } else { "png" };
+            std::fs::write(dir.join(format!("{}.{}", name, ext)), general_purpose::STANDARD.decode(b64).unwrap()).unwrap();
+        };
+        let previews = get_dial_previews(ip).await.unwrap();
+        println!("independence {}", previews.independence);
+        for (i, p) in previews.screens.iter().enumerate() {
+            println!("screen {}: dial {} [{}] {:?}, preview: {}", i + 1, p.clock_id, p.select_index, p.name, p.image.is_some());
+            if let Some(url) = &p.image {
+                write(format!("screen{}", i + 1), url);
             }
         }
+        if let Some(whole) = &previews.whole {
+            println!("whole: {} {:?} picked {} ms, {} screens", whole.clock_id, whole.name, whole.selected_at, whole.screens.len());
+            for (i, url) in whole.screens.iter().enumerate() {
+                write(format!("whole{}", i + 1), url);
+            }
+        }
+    }
+
+    #[test]
+    fn whole_preview_is_cut_into_five_squares() {
+        // Like the real 1450 × 266 previews: 5 squares 266 wide, gaps of 30.
+        let (w, h) = (1450u32, 266u32);
+        let colours = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [0, 255, 255]];
+        let strip = RgbImage::from_fn(w, h, |x, _| {
+            let i = (x / 296) as usize;
+            if x % 296 < 266 { Rgb(colours[i]) } else { Rgb([255, 255, 255]) }
+        });
+        let screens = split_screens(&strip).unwrap();
+        assert_eq!(screens.len(), 5);
+        for (screen, colour) in screens.iter().zip(colours) {
+            assert_eq!(screen.dimensions(), (128, 128));
+            assert_eq!(screen.get_pixel(0, 0).0, colour);
+            assert_eq!(screen.get_pixel(127, 127).0, colour);
+        }
+        assert!(split_screens(&RgbImage::new(266, 266)).is_err());
+    }
+
+    #[test]
+    fn last_picked_whole_dial_wins() {
+        let dial = |clock_id, selected_at| CatalogDial {
+            clock_id,
+            name: String::new(),
+            image_id: String::new(),
+            preview_id: String::new(),
+            selected_at,
+        };
+        assert_eq!(last_picked(vec![dial(1, 5), dial(2, 9), dial(3, 0)]).unwrap().clock_id, 2);
+        assert!(last_picked(vec![dial(1, 0)]).is_none());
+    }
+
+    #[test]
+    fn webp_screen_preview_is_png() {
+        let mut webp = Vec::new();
+        image::codecs::webp::WebPEncoder::new_lossless(&mut webp)
+            .encode(&[255, 0, 0, 255].repeat(4), 2, 2, image::ColorType::Rgba8)
+            .unwrap();
+        assert!(is_webp(&webp));
+        assert!(screen_preview(&webp).unwrap().starts_with("data:image/png;base64,"));
     }
 
     /// Decodes real files: `DIAL_PREVIEW_DIR=<dir with *.bin> cargo test -- --ignored`
