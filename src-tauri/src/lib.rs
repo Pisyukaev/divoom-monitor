@@ -88,6 +88,7 @@ pub fn run() {
             device_commands::set_24_hours_mode,
             device_commands::reboot_device,
             device_commands::set_local_token,
+            device_commands::probe_device,
             draw_commands::upload_image_from_url,
             draw_commands::upload_image_from_file,
             draw_commands::upload_image_data,

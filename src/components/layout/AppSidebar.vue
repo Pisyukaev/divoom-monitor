@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Monitor, Refresh, Setting, Moon, Sunny, House } from '@element-plus/icons-vue';
+import { Monitor, Refresh, Setting, Moon, Sunny, House, Plus } from '@element-plus/icons-vue';
 
 import { useDevices, getDeviceRouteId } from '../../composables/useDevices';
 import { useTheme } from '../../composables/useTheme';
 import BrandMark from './BrandMark.vue';
 
 const { t } = useI18n();
-const { devices, isScanning, hasScanned, scan, ensureScanned } = useDevices();
+const { devices, isScanning, hasScanned, scan, ensureScanned, openAddDevice } = useDevices();
 const { isDark, toggleTheme } = useTheme();
 
 onMounted(() => {
@@ -31,12 +31,19 @@ onMounted(() => {
 
       <div class="section-head">
         <span class="app-section-label nav-label">{{ t('sidebar.devices') }}</span>
-        <el-tooltip :content="t('sidebar.rescan')" placement="right">
-          <button class="icon-btn" :class="{ spinning: isScanning }" :disabled="isScanning"
-            :aria-label="t('sidebar.rescan')" @click="scan">
-            <el-icon><Refresh /></el-icon>
-          </button>
-        </el-tooltip>
+        <span class="section-actions">
+          <el-tooltip :content="t('sidebar.addByIp')" placement="right">
+            <button class="icon-btn" :aria-label="t('sidebar.addByIp')" @click="openAddDevice">
+              <el-icon><Plus /></el-icon>
+            </button>
+          </el-tooltip>
+          <el-tooltip :content="t('sidebar.rescan')" placement="right">
+            <button class="icon-btn" :class="{ spinning: isScanning }" :disabled="isScanning"
+              :aria-label="t('sidebar.rescan')" @click="scan">
+              <el-icon><Refresh /></el-icon>
+            </button>
+          </el-tooltip>
+        </span>
       </div>
 
       <div class="device-list">
@@ -115,6 +122,11 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 16px 8px 6px 12px;
+}
+
+.section-actions {
+  display: inline-flex;
+  gap: 2px;
 }
 
 .icon-btn {

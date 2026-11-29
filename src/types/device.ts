@@ -5,7 +5,11 @@ export interface DivoomDevice {
   ip_address: string | null;
   signal_strength: number | null;
   is_connected: boolean;
-  device_id: number;
+  device_id: number | null;
+  /** Frontend only: shown from memory (`utils/knownDevices.ts`), not in the last cloud scan. */
+  remembered?: boolean;
+  /** Frontend only: a remembered device that did not answer on the LAN. */
+  unreachable?: boolean;
 }
 
 export interface NetworkSettings {

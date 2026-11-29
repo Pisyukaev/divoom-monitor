@@ -148,3 +148,16 @@ export const commands = [
   'activate_pc_monitor',
   'send_pc_metrics',
 ] as const;
+
+/** Model names, as `hardware_to_device_type` in divoom_protocol.rs gives them. For devices added by IP. */
+export const DEVICE_MODELS = [
+  'Times Gate',
+  'Pixoo 64',
+  'Pixoo 32',
+  'Pixoo 16',
+  'Ditoo',
+  'Ditoo Plus',
+  'Ditoo Pro',
+  'Pixoo Max',
+  'Pixoo Mini',
+] as const;

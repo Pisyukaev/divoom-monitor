@@ -125,6 +125,46 @@ export function stopPcMonitorLoop(deviceIp: string): void {
   }
 }
 
+/**
+ * Activation needs the cloud's DeviceId and LcdIndependence (`get_lcd_info`).
+ * The last ones that worked are kept per IP, so PC Monitor also starts while
+ * the cloud is unavailable (moved with the device's other settings, deviceIps.ts).
+ */
+const LCD_DIAL_KEY_PREFIX = 'lcd_independence_';
+
+interface LcdDial {
+  device_id: number;
+  lcd_independence: number;
+}
+
+export function rememberLcdDial(ip: string, deviceId: number, lcdIndependence: number): void {
+  const dial: LcdDial = { device_id: deviceId, lcd_independence: lcdIndependence };
+  localStorage.setItem(`${LCD_DIAL_KEY_PREFIX}${ip}`, JSON.stringify(dial));
+}
+
+function loadLcdDial(ip: string): LcdDial | null {
+  try {
+    const dial = JSON.parse(localStorage.getItem(`${LCD_DIAL_KEY_PREFIX}${ip}`) ?? 'null');
+    return typeof dial?.device_id === 'number' && typeof dial?.lcd_independence === 'number' ? dial : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The dial to activate PC Monitor on: from the cloud, else the last one that worked. */
+async function lcdDialFor(ip: string): Promise<LcdDial | null> {
+  try {
+    const info = await getLcdInfo(ip);
+    const independence = selectedIndependence(info);
+    return independence ? { device_id: info.device_id, lcd_independence: independence.lcd_independence } : null;
+  } catch (err) {
+    const saved = loadLcdDial(ip);
+    if (!saved) throw err;
+    console.warn(`[PC Monitor] No dial info from the cloud for ${ip}, using the saved one:`, err);
+    return saved;
+  }
+}
+
 async function activateWithRetry(
   ip: string,
   lcdIndex: number
@@ -134,15 +174,10 @@ async function activateWithRetry(
       console.log(
         `[PC Monitor] Activating PC monitor on ${ip}, screen ${lcdIndex} (attempt ${attempt + 1})`
       );
-      const info = await getLcdInfo(ip);
-      const independence = selectedIndependence(info);
-      if (independence) {
-        await activatePcMonitor(
-          ip,
-          info.device_id,
-          independence.lcd_independence,
-          lcdIndex
-        );
+      const dial = await lcdDialFor(ip);
+      if (dial) {
+        await activatePcMonitor(ip, dial.device_id, dial.lcd_independence, lcdIndex);
+        rememberLcdDial(ip, dial.device_id, dial.lcd_independence);
         console.log(
           `[PC Monitor] Activated ClockId 625 on ${ip}, screen ${lcdIndex}`
         );

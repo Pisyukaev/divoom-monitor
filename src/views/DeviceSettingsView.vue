@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Monitor, SwitchButton, Operation, Picture, Odometer, Trophy } from '@element-plus/icons-vue';
+import { Monitor, SwitchButton, Operation, Picture, Odometer, Trophy, Delete } from '@element-plus/icons-vue';
 
 import DeviceScreensNow from '../components/times-gate/DeviceScreensNow.vue';
 import { useDevices, isTimesGate } from '../composables/useDevices';
@@ -11,8 +11,9 @@ import { invokeCommand } from '../api/times-gate';
 import { parseDeviceIp } from '../utils/device';
 
 const route = useRoute();
+const router = useRouter();
 const { t } = useI18n();
-const { findByRouteId, hasScanned } = useDevices();
+const { findByRouteId, hasScanned, forgetRemembered } = useDevices();
 
 const routeId = computed(() => route.params.id as string);
 const device = computed(() => findByRouteId(routeId.value));
@@ -33,6 +34,28 @@ const tabs = computed(() => [
   // Game screens use the Times Gate's five-screen layout.
   ...(showScreens.value ? [{ key: 'games', label: t('device.tabs.games'), icon: Trophy }] : []),
 ]);
+
+const statusText = computed(() => {
+  if (device.value?.is_connected) return t('device.online');
+  if (device.value?.unreachable) return t('device.unreachable');
+  return t('device.unknown');
+});
+
+async function handleForget() {
+  const current = device.value;
+  if (!current?.ip_address) return;
+  try {
+    await ElMessageBox.confirm(t('device.forgetConfirm', { name: current.name }), t('device.forget'), {
+      confirmButtonText: t('device.forget'),
+      cancelButtonText: t('common.cancel'),
+      type: 'warning',
+    });
+  } catch {
+    return;
+  }
+  forgetRemembered(current.ip_address);
+  router.push('/');
+}
 
 async function handleReboot() {
   if (!deviceIp.value) return;
@@ -64,13 +87,16 @@ async function handleReboot() {
         <div class="hero-meta">
           <span class="meta-item">
             <span class="app-status-dot" :class="{ 'is-online': device?.is_connected }" />
-            {{ device?.is_connected ? t('device.online') : t('device.unknown') }}
+            {{ statusText }}
           </span>
           <span v-if="deviceIp" class="meta-item app-mono">{{ deviceIp }}</span>
           <span v-if="device?.mac_address" class="meta-item app-mono">{{ device.mac_address }}</span>
         </div>
       </div>
       <div class="hero-actions">
+        <el-tooltip v-if="device?.remembered" :content="t('device.forgetHint')" placement="bottom">
+          <el-button :icon="Delete" @click="handleForget">{{ t('device.forget') }}</el-button>
+        </el-tooltip>
         <el-button :icon="SwitchButton" :disabled="!deviceIp" @click="handleReboot">
           {{ t('device.reboot') }}
         </el-button>

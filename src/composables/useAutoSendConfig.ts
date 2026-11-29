@@ -1,51 +1,17 @@
-import type { ScreenConfigs } from '../types/screen';
-import { sendConfigsToDevice } from '../utils/screenRender';
-import { scanDevicesFollowingIps } from './useDeviceMoves';
-import { getDeviceRouteId } from './useDevices';
+import { loadKnownDevices } from '../utils/knownDevices';
+import { sendSavedScreens } from './useDeviceMoves';
 
 /**
- * Sends saved configurations to all devices that have configs
+ * Sends the saved screens to the remembered devices at their last IPs, without
+ * waiting for the cloud. A device that has moved gets them again when the scan
+ * finds it at its new IP, and one seen for the first time when the scan finds
+ * it (`scanDevicesFollowingIps`).
  */
 export async function sendConfigsToAllDevices(): Promise<void> {
-  try {
-    // Scan for devices; settings of a device whose IP changed are moved to the new IP first.
-    const devices = await scanDevicesFollowingIps({ resendScreens: false });
-
-    if (devices.length === 0) {
-      console.log('No devices found, skipping config send');
-      return;
-    }
-
-    // Send configs to each device that has saved configs
-    const sendPromises = devices.map(async (device) => {
-      if (!device.ip_address) {
-        return; // Skip devices without IP
-      }
-      // The game screens are on (or were, before a restart mid-match); the
-      // saved screens are put back when the match ends (useDota2.ts).
-      if (localStorage.getItem(`dota2_restore_${device.ip_address}`)) {
-        return;
-      }
-
-      const deviceId = getDeviceRouteId(device);
-      const stored = localStorage.getItem(`screen_configs_${deviceId}`);
-
-      if (stored) {
-        try {
-          const screenConfigs: ScreenConfigs = JSON.parse(stored);
-          console.log(
-            `Sending configs to device ${device.name} (${device.ip_address})`
-          );
-          await sendConfigsToDevice(device.ip_address, screenConfigs);
-          console.log(`Configs sent successfully to ${device.name}`);
-        } catch (error) {
-          console.error(`Error sending configs to ${device.name}:`, error);
-        }
-      }
-    });
-
-    await Promise.allSettled(sendPromises);
-  } catch (error) {
-    console.error('Error in sendConfigsToAllDevices:', error);
+  const ips = loadKnownDevices().map((d) => d.ip_address);
+  if (ips.length === 0) {
+    console.log('No remembered devices yet, saved screens are sent once the scan finds them');
+    return;
   }
+  await Promise.allSettled(ips.map(sendSavedScreens));
 }
