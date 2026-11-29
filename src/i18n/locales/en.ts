@@ -1,6 +1,6 @@
 export default {
   app: {
-    title: 'Divoom Monitor',
+    title: 'PixelHub',
     routeNotFound: 'Route not found: {path}',
   },
   common: {
@@ -71,7 +71,7 @@ export default {
   },
   appSettings: {
     title: 'Settings',
-    subtitle: 'Divoom Monitor preferences',
+    subtitle: 'PixelHub preferences',
     appearance: 'Appearance',
     appTheme: 'Theme',
     dark: 'Dark',
