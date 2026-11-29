@@ -20,7 +20,7 @@ onMounted(() => {
   <aside class="sidebar">
     <router-link to="/" class="brand">
       <BrandMark />
-      <span class="brand-name">Divoom Monitor</span>
+      <span class="brand-name">PixelHub</span>
     </router-link>
 
     <nav class="nav">

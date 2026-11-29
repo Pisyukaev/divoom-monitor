@@ -478,7 +478,7 @@ fn parse_post_headers(head: &str) -> Option<usize> {
 
 fn gsi_config(port: u16) -> String {
     format!(
-        r#""Divoom Monitor"
+        r#""PixelHub"
 {{
     "uri"           "http://127.0.0.1:{port}/"
     "timeout"       "5.0"

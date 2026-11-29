@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="app-icon.png" alt="Divoom Monitor" width="128" height="128" />
+  <img src="app-icon.png" alt="PixelHub" width="128" height="128" />
 </p>
 
-<h1 align="center">Divoom Monitor</h1>
+<h1 align="center">PixelHub</h1>
 
 <p align="center">
   Desktop application for managing <a href="https://www.divoom.com/">Divoom</a> devices (Pixoo, Times Gate, etc.) over a local network.<br/>
