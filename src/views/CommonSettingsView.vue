@@ -7,6 +7,7 @@ import { Refresh, SwitchButton, Sunny, CopyDocument, Clock, Histogram, Key } fro
 
 import SettingRow from '../components/ui/SettingRow.vue';
 import { useDevice } from '../composables/useDevice';
+import { reportWriteFailure } from '../composables/useDeviceStatus';
 import { invokeCommand } from '../api/times-gate';
 import { commands } from '../constants';
 import { parseDeviceIp } from '../utils/device';
@@ -64,8 +65,15 @@ type NumericKey = 'light_switch' | 'mirror_flag' | 'time24_flag' | 'temperature_
 
 async function apply(key: NumericKey, method: (typeof commands)[number], value: number) {
   if (!settings.value) return;
+  const previous = settings.value[key];
   (settings.value as DeviceSettings)[key] = value;
-  await invokeCommand(method, { ipAddress: deviceIp.value, value });
+  try {
+    await invokeCommand(method, { ipAddress: deviceIp.value, value });
+  } catch (error) {
+    // The control goes back to what the device has, unless another change came since.
+    if (settings.value?.[key] === value) (settings.value as DeviceSettings)[key] = previous;
+    reportWriteFailure(deviceIp.value, error);
+  }
 }
 
 function toggle(key: NumericKey, method: (typeof commands)[number], on: boolean, onValue = 1, offValue = 0) {

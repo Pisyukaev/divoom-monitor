@@ -1,3 +1,5 @@
+import { ref } from 'vue';
+
 import {
   getSystemMetrics,
   sendPcMetrics,
@@ -19,6 +21,16 @@ export interface PcMonitorSettings {
 }
 
 const activeLoops = new Map<string, number>();
+
+export interface PcMonitorDelivery {
+  /** When metrics last reached the device (ms since epoch), in this session. */
+  lastOkAt: number | null;
+  /** The last send failed with this error; null once one succeeds. */
+  error: string | null;
+}
+
+/** Per device IP: whether the metrics reach the device. Shown on the PC Monitor page. */
+export const pcMonitorDelivery = ref<Record<string, PcMonitorDelivery>>({});
 
 /** Usage of the chosen disk, or of the fullest one. */
 function diskUsagePercent(m: SystemMetrics, disk?: string): number | null {
@@ -102,13 +114,22 @@ export function startPcMonitorLoop(deviceIp: string, lcdIndex: number): void {
   }
 
   async function tick() {
+    let dispData: string[];
     try {
       const metrics = await getSystemMetrics();
       // Read each time, so a disk chosen on the PC Monitor page applies at once.
-      const dispData = buildDispData(metrics, loadPcMonitorSettings(deviceIp)?.disk);
+      dispData = buildDispData(metrics, loadPcMonitorSettings(deviceIp)?.disk);
+    } catch (err) {
+      console.error('[PC Monitor] Error reading system metrics:', err);
+      return;
+    }
+    try {
       await sendPcMetrics(deviceIp, lcdIndex, dispData);
+      pcMonitorDelivery.value[deviceIp] = { lastOkAt: Date.now(), error: null };
     } catch (err) {
       console.error(`[PC Monitor] Error sending metrics to ${deviceIp}:`, err);
+      const lastOkAt = pcMonitorDelivery.value[deviceIp]?.lastOkAt ?? null;
+      pcMonitorDelivery.value[deviceIp] = { lastOkAt, error: String(err) };
     }
   }
 

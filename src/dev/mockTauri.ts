@@ -61,6 +61,15 @@ Object.assign(window as unknown as Record<string, unknown>, {
   __mockDeviceOff: (ip: string, off: boolean) => { if (off) offlineIps.add(ip); else offlineIps.delete(ip); },
 });
 
+const answers = (ip: string) =>
+  (lanOnlyIps.has(ip) || devices.some((d) => d.ip_address === ip)) && !offlineIps.has(ip);
+/** Commands that go to the device itself (not to the cloud or the PC). */
+const DEVICE_COMMANDS = new Set([
+  'get_device_info', 'set_brightness', 'set_switch_screen', 'set_temperature_mode', 'set_mirror_mode',
+  'set_24_hours_mode', 'reboot_device', 'upload_image_data', 'send_live_screen', 'send_pc_metrics',
+  'activate_pc_monitor', 'select_lcd_clock',
+]);
+
 const lcdClocks = [625, 137, 12, 0, 1061];
 const dialNames: Record<number, string> = { 12: 'Neon Clock', 137: 'Neon Time', 1061: 'DOTA 2' };
 // Whole-device dial: `__mockWholeDial()` picks it (as in the Divoom app),
@@ -229,16 +238,20 @@ export function installTauriMock() {
   mockWindows('main');
   mockIPC(async (cmd, payload) => {
     const args = (payload ?? {}) as Record<string, unknown>;
+    // A device that is off (`__mockDeviceOff`) fails every command sent to it.
+    if (typeof args.ipAddress === 'string' && DEVICE_COMMANDS.has(cmd) && !answers(args.ipAddress)) {
+      await delay(500);
+      throw `Failed to send command: error sending request for url (http://${args.ipAddress}/post)`;
+    }
     switch (cmd) {
       case 'scan_devices':
         await delay(600);
         return cloudDown ? [] : devices;
-      case 'probe_device': {
+      case 'check_device': {
         await delay(300);
         const ip = args.ipAddress as string;
-        const onLan = lanOnlyIps.has(ip) || devices.some((d) => d.ip_address === ip);
-        if (!onLan || offlineIps.has(ip)) throw `No Divoom device answered at ${ip}: Failed to send command`;
-        return null;
+        if (!answers(ip)) return 'unreachable';
+        return tokenRequiredIps.has(ip) && !localTokens.has(ip) ? 'token_required' : 'online';
       }
       case 'get_device_info':
         await delay(300);

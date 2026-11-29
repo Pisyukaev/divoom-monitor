@@ -8,9 +8,10 @@ export interface DivoomDevice {
   device_id: number | null;
   /** Frontend only: shown from memory (`utils/knownDevices.ts`), not in the last cloud scan. */
   remembered?: boolean;
-  /** Frontend only: a remembered device that did not answer on the LAN. */
-  unreachable?: boolean;
 }
+
+/** `DeviceStatus` in device_commands.rs: how the device answers on the LAN. */
+export type DeviceStatus = 'online' | 'token_required' | 'unreachable';
 
 export interface NetworkSettings {
   ssid?: string;

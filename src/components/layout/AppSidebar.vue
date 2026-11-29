@@ -6,6 +6,7 @@ import { Monitor, Refresh, Setting, Moon, Sunny, House, Plus } from '@element-pl
 import { useDevices, getDeviceRouteId } from '../../composables/useDevices';
 import { useTheme } from '../../composables/useTheme';
 import BrandMark from './BrandMark.vue';
+import DeviceStatusDot from '../ui/DeviceStatusDot.vue';
 
 const { t } = useI18n();
 const { devices, isScanning, hasScanned, scan, ensureScanned, openAddDevice } = useDevices();
@@ -54,7 +55,7 @@ onMounted(() => {
             <span class="device-name">{{ device.name }}</span>
             <span class="device-meta">{{ device.ip_address || device.device_type }}</span>
           </span>
-          <span class="app-status-dot" :class="{ 'is-online': device.is_connected }" />
+          <DeviceStatusDot :ip="device.ip_address" />
         </router-link>
 
         <div v-if="devices.length === 0" class="device-empty nav-label">

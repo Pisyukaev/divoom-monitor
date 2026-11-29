@@ -3,20 +3,11 @@ import type { DeviceScreen, DialPreviews } from '../types/screen';
 
 import { commands } from '../constants';
 
-export const invokeCommand = async (
+/** Runs a device command; rejects when it fails, so the caller can tell the user. */
+export const invokeCommand = (
   method: (typeof commands)[number],
   options: { ipAddress: string; value?: string | number }
-) => {
-  try {
-    const response = await invoke(method, options);
-
-    return response;
-  } catch (e) {
-    console.error(`Error during update ${method} method: ${e}`);
-
-    return null;
-  }
-};
+): Promise<unknown> => invoke(method, options);
 
 /** What the app last put on each of the device's 5 screens (src-tauri/src/screen_state.rs). */
 export const getDeviceScreens = (ipAddress: string): Promise<(DeviceScreen | null)[]> =>

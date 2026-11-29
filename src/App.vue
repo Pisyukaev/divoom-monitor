@@ -8,6 +8,7 @@ import { setTrayLabels } from './api/common';
 import { sendConfigsToAllDevices } from './composables/useAutoSendConfig';
 import { startPcMonitorForAllDevices } from './composables/usePcMonitorSend';
 import { startDota2Watcher } from './composables/useDota2';
+import { startDeviceStatusWatch } from './composables/useDeviceStatus';
 import { syncLocalTokens } from './utils/localToken';
 import { prepareScreenImages } from './utils/screenImages';
 
@@ -24,6 +25,7 @@ onMounted(async () => {
   startPcMonitorForAllDevices();
   sendConfigsToAllDevices();
   startDota2Watcher();
+  startDeviceStatusWatch();
 });
 </script>
 

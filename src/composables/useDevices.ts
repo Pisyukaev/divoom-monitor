@@ -1,6 +1,6 @@
 import { ref } from 'vue';
 
-import { probeDevice } from '../api/common';
+import { checkDevice } from '../api/common';
 import type { DivoomDevice } from '../types/device';
 import { forgetDevice, loadKnownDevices, rememberManualDevice } from '../utils/knownDevices';
 import { scanDevicesFollowingIps, sendSavedScreens } from './useDeviceMoves';
@@ -8,7 +8,7 @@ import { scanDevicesFollowingIps, sendSavedScreens } from './useDeviceMoves';
 const MAX_AUTO_RETRIES = 3;
 const RETRY_DELAY_MS = 3000;
 
-/** Remembered devices missing from the scan, until they answer on the LAN. */
+/** Remembered devices missing from the scan. */
 function rememberedDevices(scanned: DivoomDevice[]): DivoomDevice[] {
   const ips = new Set(scanned.map((d) => d.ip_address));
   return loadKnownDevices()
@@ -27,26 +27,12 @@ export function getDeviceRouteId(device: DivoomDevice): string {
   return encodeURIComponent(device.ip_address || device.mac_address || device.name);
 }
 
-/** Asks each remembered device that the cloud didn't report whether it is there. */
-async function probeRemembered(): Promise<void> {
-  await Promise.all(
-    devices.value
-      .filter((d) => d.remembered && d.ip_address)
-      .map(async (device) => {
-        const answered = await probeDevice(device.ip_address!);
-        device.is_connected = answered;
-        device.unreachable = !answered;
-      })
-  );
-}
-
-/** Scans the cloud; returns how many devices it reported. */
+/** Scans the cloud; returns how many devices it reported. Whether each one answers is `useDeviceStatus.ts`. */
 async function scan(): Promise<number> {
   isScanning.value = true;
   try {
     const scanned = await scanDevicesFollowingIps({ resendScreens: true });
     devices.value = [...scanned, ...rememberedDevices(scanned)];
-    await probeRemembered();
     return scanned.length;
   } finally {
     isScanning.value = false;
@@ -73,9 +59,9 @@ export type AddDeviceResult =
  */
 async function addDeviceByIp(ip: string, model: string, name: string): Promise<AddDeviceResult> {
   const existing = devices.value.find((d) => d.ip_address === ip);
-  if (existing && !existing.unreachable) return { status: 'exists', device: existing };
+  if (existing) return { status: 'exists', device: existing };
 
-  if (!(await probeDevice(ip))) return { status: 'unreachable' };
+  if ((await checkDevice(ip)) === 'unreachable') return { status: 'unreachable' };
 
   await scan();
   const scanned = devices.value.find((d) => d.ip_address === ip && !d.remembered);
