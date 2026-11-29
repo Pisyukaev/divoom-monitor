@@ -40,6 +40,15 @@ const deviceSettings: Record<string, unknown> = {
 const tokenRequiredIps = new Set(['192.168.1.42']);
 const localTokens = new Map<string, number>();
 
+// DHCP: `__mockMoveDevice('192.168.1.42', '192.168.1.77')` gives a device a new
+// IP; the next scan (Rescan, or reload the page) finds it there.
+(window as unknown as { __mockMoveDevice: (from: string, to: string) => void }).__mockMoveDevice = (from, to) => {
+  const device = devices.find((d) => d.ip_address === from);
+  if (!device) return;
+  device.ip_address = to;
+  if (tokenRequiredIps.delete(from)) tokenRequiredIps.add(to);
+};
+
 const lcdClocks = [625, 137, 12, 0, 1061];
 const dialNames: Record<number, string> = { 12: 'Neon Clock', 137: 'Neon Time', 1061: 'DOTA 2' };
 // Whole-device dial: `__mockWholeDial()` picks it (as in the Divoom app),

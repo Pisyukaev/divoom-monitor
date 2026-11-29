@@ -1,28 +1,7 @@
-import { scanDevices } from '../api/common';
 import type { ScreenConfigs } from '../types/screen';
 import type { DivoomDevice } from '../types/device';
-import { sendScreen } from '../utils/screenRender';
-
-/**
- * Sends screen configurations to a device. Each screen (image + texts) is
- * rendered on the PC and sent as one picture; empty screens are left alone so
- * the device keeps whatever dial it shows there.
- */
-export async function sendConfigsToDevice(
-  deviceIp: string,
-  screenConfigs: ScreenConfigs
-): Promise<void> {
-  for (let i = 0; i < 5; i++) {
-    const config = screenConfigs[i];
-    if (!config || (!config.image && config.texts.length === 0)) continue;
-
-    try {
-      await sendScreen(deviceIp, { ...config, screenIndex: i });
-    } catch (error) {
-      console.error(`Error sending screen ${i} to ${deviceIp}:`, error);
-    }
-  }
-}
+import { sendConfigsToDevice } from '../utils/screenRender';
+import { scanDevicesFollowingIps } from './useDeviceMoves';
 
 /**
  * Gets device ID from device (same logic as useDevice.getDeviceId)
@@ -38,8 +17,8 @@ function getDeviceId(device: DivoomDevice): string {
  */
 export async function sendConfigsToAllDevices(): Promise<void> {
   try {
-    // Scan for devices
-    const devices = await scanDevices();
+    // Scan for devices; settings of a device whose IP changed are moved to the new IP first.
+    const devices = await scanDevicesFollowingIps({ resendScreens: false });
 
     if (devices.length === 0) {
       console.log('No devices found, skipping config send');

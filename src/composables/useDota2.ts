@@ -286,6 +286,12 @@ export async function restoreDeviceScreens(ip: string): Promise<void> {
   await exclusive(ip, () => restore(ip));
 }
 
+/** The device moved to another IP (useDeviceMoves.ts); its saved state already moved with it. */
+export function forgetDota2Device(ip: string): void {
+  if (!sessions.delete(ip)) return;
+  showing.value = [...sessions.keys()];
+}
+
 export function useDota2() {
   return { status, showing };
 }

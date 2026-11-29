@@ -36,6 +36,19 @@ export async function saveLocalToken(ip: string, token: string): Promise<void> {
   });
 }
 
+/** Sends the saved token of `ip` to the backend, or clears it there if none is saved. */
+export async function pushLocalToken(ip: string): Promise<void> {
+  const token = getLocalToken(ip);
+  try {
+    await invoke('set_local_token', {
+      ipAddress: ip,
+      token: isValidLocalToken(token) ? Number(token) : null,
+    });
+  } catch (e) {
+    console.error('Failed to send LocalToken:', e);
+  }
+}
+
 let syncPromise: Promise<void> | null = null;
 
 /** Pushes all saved tokens to the backend once per app run. */

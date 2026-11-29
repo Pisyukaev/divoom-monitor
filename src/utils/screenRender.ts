@@ -13,7 +13,7 @@ import {
   LIVE_VALUES,
   TEXT_ALIGNMENT_OPTIONS,
 } from '../constants';
-import type { ScreenConfig, ScreenImage, TextElement } from '../types/screen';
+import type { ScreenConfig, ScreenConfigs, ScreenImage, TextElement } from '../types/screen';
 
 /**
  * A Times Gate screen is composed here (image + texts on a 128 × 128 canvas)
@@ -315,4 +315,21 @@ export async function sendScreen(
       align: 1,
     })),
   });
+}
+
+/**
+ * Sends saved screen configs to a device. Empty screens are left alone so the
+ * device keeps whatever dial it shows there.
+ */
+export async function sendConfigsToDevice(deviceIp: string, screenConfigs: ScreenConfigs): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    const config = screenConfigs[i];
+    if (!config || (!config.image && config.texts.length === 0)) continue;
+
+    try {
+      await sendScreen(deviceIp, { ...config, screenIndex: i });
+    } catch (error) {
+      console.error(`Error sending screen ${i} to ${deviceIp}:`, error);
+    }
+  }
 }

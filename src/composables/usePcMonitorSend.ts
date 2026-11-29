@@ -173,8 +173,11 @@ export async function startPcMonitorForAllDevices(): Promise<void> {
       console.log(
         `[PC Monitor] Auto-starting metrics send to ${ip}, screen ${settings.lcdIndex}`
       );
-      // A game may have taken the screens over while activating.
-      if (!isPcMonitorPaused(ip)) startPcMonitorLoop(ip, settings.lcdIndex);
+      // A game may have taken the screens over while activating, or the
+      // device may have moved to another IP (useDeviceMoves.ts).
+      if (!isPcMonitorPaused(ip) && loadPcMonitorSettings(ip)?.enabled) {
+        startPcMonitorLoop(ip, settings.lcdIndex);
+      }
     });
 
   await Promise.allSettled(tasks);
@@ -201,4 +204,24 @@ export async function resumePcMonitor(deviceIp: string): Promise<void> {
   if (await activateWithRetry(deviceIp, settings.lcdIndex)) {
     startPcMonitorLoop(deviceIp, settings.lcdIndex);
   }
+}
+
+/**
+ * The device moved from `from` to `to` (its settings already did): stops the
+ * loop for the old IP and starts it for the new one, if enabled.
+ */
+export function movePcMonitor(from: string, to: string): void {
+  const wasPaused = pausedIps.delete(from);
+  stopPcMonitorLoop(from);
+  if (wasPaused) {
+    pausedIps.add(to);
+    return;
+  }
+  const settings = loadPcMonitorSettings(to);
+  if (!settings?.enabled || isPcMonitorRunning(to)) return;
+  void activateWithRetry(to, settings.lcdIndex).then((activated) => {
+    if (activated && !isPcMonitorPaused(to) && loadPcMonitorSettings(to)?.enabled) {
+      startPcMonitorLoop(to, settings.lcdIndex);
+    }
+  });
 }

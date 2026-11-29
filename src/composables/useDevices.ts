@@ -1,7 +1,7 @@
 import { ref } from 'vue';
 
-import { scanDevices } from '../api/common';
 import type { DivoomDevice } from '../types/device';
+import { scanDevicesFollowingIps } from './useDeviceMoves';
 
 const MAX_AUTO_RETRIES = 3;
 const RETRY_DELAY_MS = 3000;
@@ -19,7 +19,7 @@ export function getDeviceRouteId(device: DivoomDevice): string {
 async function scan() {
   isScanning.value = true;
   try {
-    devices.value = await scanDevices();
+    devices.value = await scanDevicesFollowingIps({ resendScreens: true });
   } finally {
     isScanning.value = false;
     hasScanned.value = true;
