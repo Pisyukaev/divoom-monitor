@@ -13,6 +13,7 @@ import {
   startPcMonitorLoop,
   stopPcMonitorLoop,
   isPcMonitorRunning,
+  rememberLcdDial,
 } from '../composables/usePcMonitorSend';
 import {
   selectedIndependence,
@@ -168,6 +169,7 @@ async function handleActivate() {
       lcdIndependence,
       selectedScreen.value,
     );
+    rememberLcdDial(deviceIp.value, lcdInfo.value.device_id, lcdIndependence);
     ElMessage.success(t('systemMetrics.pcMonitorActivated', { n: selectedScreen.value + 1 }));
     await loadLcdInfo();
   } catch (err) {

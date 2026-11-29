@@ -1,6 +1,8 @@
+use std::time::Duration;
+
 use serde_json::{Number, Value};
 
-use crate::divoom_api::{discover_via_divoom_api, send_command};
+use crate::divoom_api::{discover_via_divoom_api, send_command, send_command_with_timeout};
 use crate::divoom_protocol as proto;
 use crate::models::{DeviceSettings, DivoomDevice};
 
@@ -24,6 +26,19 @@ pub async fn get_device_info(ip_address: String) -> Result<DeviceSettings, Strin
     }
 
     Ok(proto::parse_device_settings(&result))
+}
+
+/// A device answers `Channel/GetAllConf` within this time, or is taken as unreachable.
+const PROBE_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// Checks that a Divoom device answers at `ip_address`, without the cloud.
+/// A reply without data ("DeviceToken is err") counts: the device is there.
+#[tauri::command]
+pub async fn probe_device(ip_address: String) -> Result<(), String> {
+    send_command_with_timeout(&ip_address, &proto::get_all_conf(), PROBE_TIMEOUT)
+        .await
+        .map(|_| ())
+        .map_err(|e| format!("No Divoom device answered at {}: {}", ip_address, e))
 }
 
 /// Sets (or with `None` clears) the `LocalToken` sent to the device at `ip_address`.
@@ -161,5 +176,33 @@ mod tests {
 
         let err = get_device_info(host(&server)).await.unwrap_err();
         assert!(err.starts_with(proto::TOKEN_REQUIRED_ERROR), "{err}");
+    }
+
+    #[tokio::test]
+    async fn probe_device_accepts_a_reply_without_data() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(body_json(json!({ "Command": "Channel/GetAllConf" })))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "error_code": "DeviceToken is err" })),
+            )
+            .mount(&server)
+            .await;
+
+        probe_device(host(&server)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn probe_device_fails_without_a_device() {
+        let err = probe_device("127.0.0.1:9".into()).await.unwrap_err();
+        assert!(err.contains("127.0.0.1:9"), "{err}");
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("<html></html>"))
+            .mount(&server)
+            .await;
+        assert!(probe_device(host(&server)).await.is_err(), "not a Divoom device");
     }
 }

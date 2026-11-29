@@ -19,3 +19,13 @@ export const setTrayLabels = async (show: string, quit: string): Promise<void> =
     console.error('Error setting tray labels:', err);
   }
 };
+
+/** True when a Divoom device answers at `ipAddress` on the LAN (no cloud needed). */
+export const probeDevice = async (ipAddress: string): Promise<boolean> => {
+  try {
+    await invoke('probe_device', { ipAddress });
+    return true;
+  } catch {
+    return false;
+  }
+};

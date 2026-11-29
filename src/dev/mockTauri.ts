@@ -49,6 +49,18 @@ const localTokens = new Map<string, number>();
   if (tokenRequiredIps.delete(from)) tokenRequiredIps.add(to);
 };
 
+// A device on the LAN that the cloud doesn't report: add it by IP (192.168.1.99).
+const lanOnlyIps = new Set(['192.168.1.99']);
+// `__mockCloudDown(true)`: the cloud is unreachable (scan finds nothing, no LCD info);
+// remembered devices are still shown and answer on the LAN.
+let cloudDown = false;
+const offlineIps = new Set<string>();
+Object.assign(window as unknown as Record<string, unknown>, {
+  __mockCloudDown: (on: boolean) => { cloudDown = on; },
+  // `__mockDeviceOff('192.168.1.57', true)`: the device doesn't answer on the LAN.
+  __mockDeviceOff: (ip: string, off: boolean) => { if (off) offlineIps.add(ip); else offlineIps.delete(ip); },
+});
+
 const lcdClocks = [625, 137, 12, 0, 1061];
 const dialNames: Record<number, string> = { 12: 'Neon Clock', 137: 'Neon Time', 1061: 'DOTA 2' };
 // Whole-device dial: `__mockWholeDial()` picks it (as in the Divoom app),
@@ -220,7 +232,14 @@ export function installTauriMock() {
     switch (cmd) {
       case 'scan_devices':
         await delay(600);
-        return devices;
+        return cloudDown ? [] : devices;
+      case 'probe_device': {
+        await delay(300);
+        const ip = args.ipAddress as string;
+        const onLan = lanOnlyIps.has(ip) || devices.some((d) => d.ip_address === ip);
+        if (!onLan || offlineIps.has(ip)) throw `No Divoom device answered at ${ip}: Failed to send command`;
+        return null;
+      }
       case 'get_device_info':
         await delay(300);
         if (tokenRequiredIps.has(args.ipAddress as string) && !localTokens.has(args.ipAddress as string)) {
@@ -310,6 +329,7 @@ export function installTauriMock() {
         return deviceScreens(args.ipAddress as string);
       case 'get_lcd_info':
         await delay(300);
+        if (cloudDown) throw 'Failed to request Divoom API: dns error';
         return {
           device_id: 300012345,
           channel_type: 1,

@@ -3,6 +3,7 @@ import { onMounted, watch } from 'vue';
 import { RouterView } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import AppSidebar from './components/layout/AppSidebar.vue';
+import AddDeviceDialog from './components/layout/AddDeviceDialog.vue';
 import { setTrayLabels } from './api/common';
 import { sendConfigsToAllDevices } from './composables/useAutoSendConfig';
 import { startPcMonitorForAllDevices } from './composables/usePcMonitorSend';
@@ -29,6 +30,7 @@ onMounted(async () => {
 <template>
   <div class="shell">
     <AppSidebar />
+    <AddDeviceDialog />
     <main class="shell-main">
       <RouterView v-slot="{ Component, route: currentRoute }">
         <component :is="Component" v-if="Component" />

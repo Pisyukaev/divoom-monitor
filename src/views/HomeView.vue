@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Refresh, ArrowRight, Search } from '@element-plus/icons-vue';
+import { Refresh, ArrowRight, Search, Plus } from '@element-plus/icons-vue';
 
 import DeviceCardScreens from '../components/times-gate/DeviceCardScreens.vue';
 import { useDevices, getDeviceRouteId, isTimesGate } from '../composables/useDevices';
 
 const { t } = useI18n();
-const { devices, isScanning, hasScanned, scan, ensureScanned } = useDevices();
+const { devices, isScanning, hasScanned, scan, ensureScanned, openAddDevice } = useDevices();
 
 onMounted(() => {
   ensureScanned();
@@ -24,9 +24,12 @@ onMounted(() => {
           <template v-else>{{ t('home.subtitle') }}</template>
         </p>
       </div>
-      <el-button type="primary" :icon="Refresh" :loading="isScanning" @click="scan">
-        {{ isScanning ? t('home.scanning') : t('home.scan') }}
-      </el-button>
+      <div class="header-actions">
+        <el-button :icon="Plus" @click="openAddDevice">{{ t('home.addByIp') }}</el-button>
+        <el-button type="primary" :icon="Refresh" :loading="isScanning" @click="scan">
+          {{ isScanning ? t('home.scanning') : t('home.scan') }}
+        </el-button>
+      </div>
     </header>
 
     <div v-if="devices.length" class="device-grid">
@@ -76,14 +79,29 @@ onMounted(() => {
           <li>{{ t('home.hintNetwork') }}</li>
           <li>{{ t('home.hintAccount') }}</li>
           <li>{{ t('home.hintRetry') }}</li>
+          <li>{{ t('home.hintManual') }}</li>
         </ul>
-        <el-button type="primary" :icon="Refresh" @click="scan">{{ t('home.scan') }}</el-button>
+        <div class="header-actions">
+          <el-button :icon="Plus" @click="openAddDevice">{{ t('home.addByIp') }}</el-button>
+          <el-button type="primary" :icon="Refresh" @click="scan">{{ t('home.scan') }}</el-button>
+        </div>
       </template>
     </div>
   </div>
 </template>
 
 <style scoped>
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.header-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
 .device-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
