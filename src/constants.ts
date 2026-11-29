@@ -78,6 +78,34 @@ export const LIVE_VALUES: { key: string; labelKey: string; sample: string }[] = 
 ];
 
 /**
+ * Dota 2 values for the game screens (utils/dota2Screens.ts). Keys must match
+ * VALUE_KEYS in src-tauri/src/dota2.rs; `sample` is shown in previews.
+ */
+export const DOTA2_VALUES: { key: string; sample: string }[] = [
+  { key: 'dota_hero', sample: 'Shadow Fiend' },
+  { key: 'dota_level', sample: '14' },
+  { key: 'dota_state', sample: 'Level 14' },
+  { key: 'dota_hp', sample: '1320' },
+  { key: 'dota_max_hp', sample: '1650' },
+  { key: 'dota_mana', sample: '610' },
+  { key: 'dota_max_mana', sample: '900' },
+  { key: 'dota_gold', sample: '1820' },
+  { key: 'dota_gpm', sample: '512' },
+  { key: 'dota_xpm', sample: '640' },
+  { key: 'dota_buyback', sample: '1105' },
+  { key: 'dota_kills', sample: '7' },
+  { key: 'dota_deaths', sample: '2' },
+  { key: 'dota_assists', sample: '11' },
+  { key: 'dota_lh', sample: '143' },
+  { key: 'dota_dn', sample: '12' },
+  { key: 'dota_streak', sample: '3' },
+  { key: 'dota_radiant', sample: '12' },
+  { key: 'dota_dire', sample: '9' },
+  { key: 'dota_clock', sample: '12:34' },
+  { key: 'dota_daytime', sample: 'Night' },
+];
+
+/**
  * Device fonts for live values, checked on a Times Gate. The device draws live
  * values itself, so only its own fonts can be used, and an id it lacks hangs
  * the whole screen on "loading...": don't add ids without trying them.

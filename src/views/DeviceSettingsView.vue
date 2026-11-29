@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Monitor, SwitchButton, Operation, Picture, Odometer } from '@element-plus/icons-vue';
+import { Monitor, SwitchButton, Operation, Picture, Odometer, Trophy } from '@element-plus/icons-vue';
 
 import { useDevices, isTimesGate } from '../composables/useDevices';
 import { invokeCommand } from '../api/times-gate';
@@ -26,6 +26,8 @@ const tabs = computed(() => [
   { key: 'common', label: t('device.tabs.control'), icon: Operation },
   ...(showScreens.value ? [{ key: 'display', label: t('device.tabs.screens'), icon: Picture }] : []),
   { key: 'system', label: t('device.tabs.pcMonitor'), icon: Odometer },
+  // Game screens use the Times Gate's five-screen layout.
+  ...(showScreens.value ? [{ key: 'games', label: t('device.tabs.games'), icon: Trophy }] : []),
 ]);
 
 async function handleReboot() {

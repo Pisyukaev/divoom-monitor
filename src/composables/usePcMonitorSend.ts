@@ -173,8 +173,32 @@ export async function startPcMonitorForAllDevices(): Promise<void> {
       console.log(
         `[PC Monitor] Auto-starting metrics send to ${ip}, screen ${settings.lcdIndex}`
       );
-      startPcMonitorLoop(ip, settings.lcdIndex);
+      // A game may have taken the screens over while activating.
+      if (!isPcMonitorPaused(ip)) startPcMonitorLoop(ip, settings.lcdIndex);
     });
 
   await Promise.allSettled(tasks);
+}
+
+/** Devices whose PC Monitor screen is replaced for now (e.g. by game screens). */
+const pausedIps = new Set<string>();
+
+/** Stops pushing metrics to the device until `resumePcMonitor`. */
+export function pausePcMonitor(deviceIp: string): void {
+  pausedIps.add(deviceIp);
+  stopPcMonitorLoop(deviceIp);
+}
+
+export function isPcMonitorPaused(deviceIp: string): boolean {
+  return pausedIps.has(deviceIp);
+}
+
+/** Puts the PC Monitor dial back on its screen and restarts the metrics, if enabled. */
+export async function resumePcMonitor(deviceIp: string): Promise<void> {
+  pausedIps.delete(deviceIp);
+  const settings = loadPcMonitorSettings(deviceIp);
+  if (!settings?.enabled) return;
+  if (await activateWithRetry(deviceIp, settings.lcdIndex)) {
+    startPcMonitorLoop(deviceIp, settings.lcdIndex);
+  }
 }

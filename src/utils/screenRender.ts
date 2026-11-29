@@ -7,6 +7,7 @@ import {
   DEFAULT_TEXT_FONT,
   DEFAULT_TEXT_SIZE,
   DEVICE_FONTS,
+  DOTA2_VALUES,
   FONT_OPTIONS,
   LIVE_TEXT_HEIGHT,
   LIVE_VALUES,
@@ -28,17 +29,20 @@ import type { ScreenConfig, ScreenImage, TextElement } from '../types/screen';
 export const SCREEN_SIZE = 128;
 
 const PLACEHOLDER = /\{([a-z_]+)\}/g;
-const LIVE_KEYS = new Set(LIVE_VALUES.map((v) => v.key));
+const SAMPLES = new Map([...LIVE_VALUES, ...DOTA2_VALUES].map((v) => [v.key, v.sample]));
 
 /** True if the text has at least one known placeholder such as `{cpu}`. */
 export function isLiveText(text: Pick<TextElement, 'content'>): boolean {
-  return [...text.content.matchAll(PLACEHOLDER)].some((m) => LIVE_KEYS.has(m[1]));
+  return [...text.content.matchAll(PLACEHOLDER)].some((m) => SAMPLES.has(m[1]));
 }
 
-/** The text as the preview shows it: placeholders replaced by sample values. */
-export function fillSamples(content: string): string {
+/**
+ * The text as the preview shows it: placeholders replaced by `values` (e.g.
+ * the current game), or else by sample values.
+ */
+export function fillSamples(content: string, values?: Record<string, string>): string {
   return content.replace(PLACEHOLDER, (match, key: string) =>
-    LIVE_VALUES.find((v) => v.key === key)?.sample ?? match);
+    values?.[key] ?? SAMPLES.get(key) ?? match);
 }
 
 export function deviceFont(font: number | undefined): number {
@@ -111,7 +115,7 @@ function drawCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement) {
   ctx.drawImage(img, (SCREEN_SIZE - w) / 2, (SCREEN_SIZE - h) / 2, w, h);
 }
 
-function drawText(ctx: CanvasRenderingContext2D, text: TextElement) {
+function drawText(ctx: CanvasRenderingContext2D, text: TextElement, values?: Record<string, string>) {
   if (!text.content) return;
   const live = isLiveText(text);
   let content = text.content;
@@ -122,7 +126,7 @@ function drawText(ctx: CanvasRenderingContext2D, text: TextElement) {
   if (live) {
     const font = DEVICE_FONTS.find((f) => f.value === deviceFont(text.deviceFont));
     ctx.font = `bold ${font?.previewSize ?? 10}px Verdana, sans-serif`;
-    content = fillSamples(content);
+    content = fillSamples(content, values);
     if (font?.chars) content = [...content].filter((c) => font.chars!.includes(c)).join('');
   } else {
     ctx.font = `${textSize(text)}px ${textFontFamily(text.font)}`;
@@ -144,12 +148,26 @@ export interface RenderedScreen {
 }
 
 /**
+ * Draws a screen's background on the 128 × 128 canvas in place of an image
+ * (the game screens use it). It may throw; that is reported as `imageError`.
+ */
+export type ScreenPainter = (ctx: CanvasRenderingContext2D) => Promise<void> | void;
+
+export interface RenderOptions {
+  /** false leaves live texts out (the background the device draws them on). */
+  liveTexts?: boolean;
+  /** Values for live texts in the preview; samples are used for missing ones. */
+  values?: Record<string, string>;
+  paint?: ScreenPainter;
+}
+
+/**
  * Draws the screen. `liveTexts: false` leaves live texts out (the background
  * sent to the device, which draws them itself); the preview draws them with samples.
  */
 export async function renderScreen(
   config: Pick<ScreenConfig, 'image' | 'texts'>,
-  { liveTexts = true }: { liveTexts?: boolean } = {},
+  { liveTexts = true, values, paint }: RenderOptions = {},
 ): Promise<RenderedScreen> {
   const canvas = document.createElement('canvas');
   canvas.width = SCREEN_SIZE;
@@ -161,16 +179,20 @@ export async function renderScreen(
   ctx.fillRect(0, 0, SCREEN_SIZE, SCREEN_SIZE);
 
   let imageError: string | null = null;
-  if (config.image) {
-    try {
+  try {
+    if (paint) {
+      ctx.save();
+      await paint(ctx);
+      ctx.restore();
+    } else if (config.image) {
       drawCover(ctx, await loadScreenImage(config.image));
-    } catch (e) {
-      imageError = e instanceof Error ? e.message : String(e);
     }
+  } catch (e) {
+    imageError = e instanceof Error ? e.message : String(e);
   }
 
   for (const text of config.texts) {
-    if (liveTexts || !isLiveText(text)) drawText(ctx, text);
+    if (liveTexts || !isLiveText(text)) drawText(ctx, text, values);
   }
 
   return { dataUrl: canvas.toDataURL('image/png'), imageError };
@@ -182,9 +204,16 @@ export async function renderScreen(
  * the image can't be loaded, so a broken image never silently replaces the
  * screen with black.
  */
-export async function sendScreen(ipAddress: string, config: ScreenConfig): Promise<void> {
+export async function sendScreen(
+  ipAddress: string,
+  config: ScreenConfig,
+  paint?: ScreenPainter,
+): Promise<void> {
   const live = config.texts.filter(isLiveText);
-  const { dataUrl, imageError } = await renderScreen(config, { liveTexts: live.length === 0 });
+  const { dataUrl, imageError } = await renderScreen(config, {
+    liveTexts: live.length === 0,
+    paint,
+  });
   if (imageError) throw new Error(imageError);
 
   if (live.length === 0) {
