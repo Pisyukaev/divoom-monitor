@@ -23,8 +23,15 @@ export interface TextElement {
 }
 
 export interface ScreenImage {
-  type: 'local' | 'url';
+  /**
+   * 'stored': a copy in the app data folder, `source` is its name
+   * (src-tauri/src/image_store.rs). 'local': a file path, from older configs
+   * whose file could not be copied yet (utils/screenImages.ts). 'url': a web address.
+   */
+  type: 'stored' | 'local' | 'url';
   source: string;
+  /** File name of the picture as it was chosen, for 'stored' (shown in the editor). */
+  name?: string;
 }
 
 export interface ScreenConfig {

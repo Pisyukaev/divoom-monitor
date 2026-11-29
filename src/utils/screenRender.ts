@@ -77,9 +77,17 @@ export function textBoxHeight(text: Pick<TextElement, 'fontSize' | 'content'>): 
 const imageCache = new Map<string, Promise<HTMLImageElement>>();
 
 async function imageSource(image: ScreenImage): Promise<string> {
+  if (image.type === 'stored') {
+    return invoke<string>('read_stored_image', { name: image.source });
+  }
   if (image.type === 'local') {
-    const bytes = await readFile(image.source);
-    return URL.createObjectURL(new Blob([bytes]));
+    let bytes: Uint8Array;
+    try {
+      bytes = await readFile(image.source);
+    } catch (e) {
+      throw new Error(`${image.source}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return URL.createObjectURL(new Blob([bytes as BlobPart]));
   }
   // Fetched by Rust: a cross-origin <img> would taint the canvas and block export.
   return invoke<string>('fetch_image_base64', { url: image.source });

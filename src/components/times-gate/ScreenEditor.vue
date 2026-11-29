@@ -13,6 +13,7 @@ import {
   DEFAULT_TEXT_SIZE,
 } from '../../constants';
 import { SCREEN_SIZE, isLiveText, sendScreen, textBoxHeight } from '../../utils/screenRender';
+import { storeLocalImage } from '../../utils/screenImages';
 import type { ScreenTile } from '../../composables/useDeviceScreensNow';
 import type { ScreenConfig, ScreenImage, TextElement as TextElementType } from '../../types/screen';
 
@@ -103,7 +104,18 @@ async function handleLoadLocalImage() {
     return;
   }
   if (!selected || Array.isArray(selected)) return;
-  await applyImage({ type: 'local', source: selected });
+  // The screen keeps a copy, so moving or deleting the file changes nothing.
+  let image: ScreenImage;
+  isLoadingImage.value = true;
+  try {
+    image = await storeLocalImage(selected);
+  } catch (error) {
+    console.error('Error copying image:', error);
+    ElMessage.error(t('screenEditor.imageLoadError', { error: String(error) }));
+    isLoadingImage.value = false;
+    return;
+  }
+  await applyImage(image);
 }
 
 async function handleLoadImageFromUrl() {
@@ -222,7 +234,13 @@ const imageSourceLabel = computed(() => {
   const image = localConfig.value.image;
   if (!image) return null;
   if (image.type === 'url') return image.source;
+  if (image.type === 'stored') return image.name || t('screenEditor.storedImage');
   return image.source.split(/[\\/]/).pop() ?? image.source;
+});
+/** Tooltip: the address or path; a stored copy shows the original file name. */
+const imageSourceTitle = computed(() => {
+  const image = localConfig.value.image;
+  return image?.type === 'stored' ? imageSourceLabel.value ?? '' : image?.source ?? '';
 });
 </script>
 
@@ -249,7 +267,7 @@ const imageSourceLabel = computed(() => {
         </el-icon>
         <div class="current-text">
           <div class="app-muted current-label">{{ t('screenEditor.current') }}</div>
-          <div class="current-source" :title="localConfig.image.source">{{ imageSourceLabel }}</div>
+          <div class="current-source" :title="imageSourceTitle">{{ imageSourceLabel }}</div>
         </div>
         <el-tooltip :content="t('screenEditor.removeImage')" placement="top">
           <el-button :icon="Delete" text circle type="danger" @click="handleRemoveImage" />

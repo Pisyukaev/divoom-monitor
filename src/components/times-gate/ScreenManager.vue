@@ -7,6 +7,7 @@ import ScreenEditor from './ScreenEditor.vue';
 import ScreenPreview from './ScreenPreview.vue';
 import { TEXT_IDS } from '../../constants';
 import { normalizeConfig, sendConfigsToDevice } from '../../utils/screenRender';
+import { pruneStoredImages } from '../../utils/screenImages';
 import { useDeviceScreensNow } from '../../composables/useDeviceScreensNow';
 import type { ScreenConfig, ScreenConfigs } from '../../types/screen';
 
@@ -65,8 +66,11 @@ function saveConfigs() {
 }
 
 function handleConfigUpdate(screenIndex: number, config: ScreenConfig) {
+  const imageChanged = screenConfigs.value[screenIndex]?.image?.source !== config.image?.source;
   screenConfigs.value[screenIndex] = config;
   saveConfigs();
+  // The copy of a replaced or removed picture is deleted if no screen uses it.
+  if (imageChanged) pruneStoredImages();
 }
 
 async function handleSendAllToDevice() {
