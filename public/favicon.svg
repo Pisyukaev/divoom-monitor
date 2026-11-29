@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Same 3×3 pixel mark as src/components/layout/BrandMark.vue, scaled to 1024. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5b5bd6"/>
+      <stop offset="1" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="230" fill="url(#bg)"/>
+  <g fill="#fff">
+    <rect x="182" y="182" width="172" height="172" rx="40"/>
+    <rect x="426" y="182" width="172" height="172" rx="40" fill-opacity="0.28"/>
+    <rect x="670" y="182" width="172" height="172" rx="40"/>
+    <rect x="182" y="426" width="172" height="172" rx="40" fill-opacity="0.28"/>
+    <rect x="426" y="426" width="172" height="172" rx="40"/>
+    <rect x="670" y="426" width="172" height="172" rx="40" fill-opacity="0.28"/>
+    <rect x="182" y="670" width="172" height="172" rx="40"/>
+    <rect x="426" y="670" width="172" height="172" rx="40"/>
+    <rect x="670" y="670" width="172" height="172" rx="40"/>
+  </g>
+</svg>

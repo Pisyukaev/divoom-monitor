@@ -3,8 +3,9 @@ import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Monitor, SwitchButton, Operation, Picture, Odometer } from '@element-plus/icons-vue';
+import { Monitor, SwitchButton, Operation, Picture, Odometer, Trophy } from '@element-plus/icons-vue';
 
+import DeviceScreensNow from '../components/times-gate/DeviceScreensNow.vue';
 import { useDevices, isTimesGate } from '../composables/useDevices';
 import { invokeCommand } from '../api/times-gate';
 import { parseDeviceIp } from '../utils/device';
@@ -26,6 +27,8 @@ const tabs = computed(() => [
   { key: 'common', label: t('device.tabs.control'), icon: Operation },
   ...(showScreens.value ? [{ key: 'display', label: t('device.tabs.screens'), icon: Picture }] : []),
   { key: 'system', label: t('device.tabs.pcMonitor'), icon: Odometer },
+  // Game screens use the Times Gate's five-screen layout.
+  ...(showScreens.value ? [{ key: 'games', label: t('device.tabs.games'), icon: Trophy }] : []),
 ]);
 
 async function handleReboot() {
@@ -70,6 +73,8 @@ async function handleReboot() {
         </el-button>
       </div>
     </header>
+
+    <DeviceScreensNow v-if="showScreens && deviceIp" :device-ip="deviceIp" />
 
     <nav class="tabs" role="tablist">
       <router-link v-for="tab in tabs" :key="tab.key" :to="`/device/${routeId}/${tab.key}`" class="tab"

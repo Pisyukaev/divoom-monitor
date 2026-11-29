@@ -36,7 +36,20 @@ const deviceSettings: Record<string, unknown> = {
   light_switch: 1,
 };
 
-const lcdClocks = [625, 0, 12, 0, 0];
+// Like newer Times Gate firmware: settings are only returned with a LocalToken.
+const tokenRequiredIps = new Set(['192.168.1.42']);
+const localTokens = new Map<string, number>();
+
+const lcdClocks = [625, 137, 12, 0, 1061];
+const dialNames: Record<number, string> = { 12: 'Neon Clock', 137: 'Neon Time', 1061: 'DOTA 2' };
+// Whole-device dial: `__mockWholeDial()` picks it (as in the Divoom app),
+// `__mockPerScreenDials()` goes back to per-screen dials (a new set).
+let wholePickedAt = 0;
+let lcdIndependence = 1;
+Object.assign(window as unknown as Record<string, unknown>, {
+  __mockWholeDial: () => { wholePickedAt = Date.now(); },
+  __mockPerScreenDials: () => { lcdIndependence += 1; },
+});
 let closeToTray = true;
 let autostart = false;
 
@@ -60,7 +73,137 @@ function systemMetrics() {
   };
 }
 
+// Dota 2: run `__mockDota2(true)` in the console to start a match, `(false)` to end it.
+let dotaConfigInstalled = false;
+let dotaMatchStart: number | null = null;
+(window as unknown as { __mockDota2: (on: boolean) => void }).__mockDota2 = (on) => {
+  dotaMatchStart = on ? Date.now() : null;
+};
+
+function dota2Status() {
+  const t = dotaMatchStart === null ? 0 : Math.floor((Date.now() - dotaMatchStart) / 1000);
+  const game = {
+    active: dotaMatchStart !== null,
+    game_state: dotaMatchStart !== null ? 'DOTA_GAMERULES_STATE_GAME_IN_PROGRESS' : null,
+    hero: dotaMatchStart !== null ? 'npc_dota_hero_juggernaut' : '',
+    team: 'dire',
+    level: 6 + Math.floor(t / 20),
+    alive: t % 60 < 50,
+    respawn_seconds: t % 60 < 50 ? 0 : 60 - (t % 60),
+    health: 900 - (t % 30) * 10,
+    max_health: 1100,
+    mana: 300,
+    max_mana: 420,
+    gold: 600 + t * 7,
+    gpm: 480,
+    xpm: 520,
+    buyback_cost: 700 + t,
+    kills: Math.floor(t / 15),
+    deaths: Math.floor(t / 60),
+    assists: Math.floor(t / 10),
+    last_hits: t * 2,
+    denies: Math.floor(t / 4),
+    kill_streak: Math.floor(t / 15) % 4,
+    radiant_score: 4 + Math.floor(t / 12),
+    dire_score: 6 + Math.floor(t / 15),
+    clock_time: 300 + t,
+    daytime: true,
+    items: ['item_phase_boots', t > 20 ? 'item_battle_fury' : null, 'item_magic_wand', null, null, null],
+    backpack: [null, null, null],
+    neutral: null,
+  };
+  const clock = `${Math.floor(game.clock_time / 60)}:${String(game.clock_time % 60).padStart(2, '0')}`;
+  const values: Record<string, string> = game.active
+    ? {
+      dota_hero: 'Juggernaut', dota_level: String(game.level),
+      dota_state: game.alive ? `Level ${game.level}` : `Dead ${game.respawn_seconds}s`,
+      dota_hp: String(game.health), dota_max_hp: String(game.max_health),
+      dota_mana: String(game.mana), dota_max_mana: String(game.max_mana),
+      dota_gold: String(game.gold), dota_gpm: String(game.gpm), dota_xpm: String(game.xpm),
+      dota_buyback: String(game.buyback_cost), dota_kills: String(game.kills),
+      dota_deaths: String(game.deaths), dota_assists: String(game.assists),
+      dota_lh: String(game.last_hits), dota_dn: String(game.denies), dota_streak: String(game.kill_streak),
+      dota_radiant: String(game.radiant_score), dota_dire: String(game.dire_score),
+      dota_clock: clock, dota_daytime: 'Day',
+    }
+    : {};
+  return { listening: true, port: 47631, error: null, connected: true, game, values };
+}
+
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// What was last sent to each screen, like src-tauri/src/screen_state.rs.
+interface MockScreen {
+  kind: 'image' | 'live' | 'dial';
+  version: number;
+  sentAt: number;
+  image: string | null;
+  texts: { template: string; x: number; y: number; width: number; font: number; color: string; align: number }[];
+  clock_id: number | null;
+  values: string[];
+}
+const sentScreens = new Map<string, (MockScreen | null)[]>();
+let screenVersion = 1;
+
+function setScreen(ip: string, index: number, screen: Omit<MockScreen, 'version' | 'sentAt'>) {
+  const screens = sentScreens.get(ip) ?? [null, null, null, null, null];
+  screens[index] = { ...screen, version: screenVersion++, sentAt: Date.now() };
+  sentScreens.set(ip, screens);
+}
+
+function mockTemplate(template: string): string {
+  const m = systemMetrics();
+  const values: Record<string, string> = {
+    cpu: String(Math.round(m.cpu_usage)),
+    cpu_temp: String(Math.round(m.cpu_temperature)),
+    gpu: String(Math.round(m.gpu_usage)),
+    gpu_temp: String(Math.round(m.gpu_temperature)),
+    ram: String(Math.round((m.memory_used / m.memory_total) * 100)),
+    ...dota2Status().values,
+  };
+  return template.replace(/\{([a-z_]+)\}/g, (_, key: string) => values[key] ?? (key.startsWith('dota_') ? '--' : '42'));
+}
+
+function deviceScreens(ip: string) {
+  return (sentScreens.get(ip) ?? [null, null, null, null, null]).map((s) =>
+    s && {
+      ...s,
+      sent_ago_ms: Date.now() - s.sentAt,
+      texts: s.texts.map(({ template, ...t }) => ({ ...t, text: mockTemplate(template) })),
+    });
+}
+
+/** A stand-in for a dial preview from the Divoom cloud. */
+function mockDialDataUrl(clockId: number): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#10121a';
+  ctx.fillRect(0, 0, 128, 128);
+  const colour = `hsl(${(clockId * 47) % 360} 90% 60%)`;
+  ctx.strokeStyle = colour;
+  ctx.fillStyle = colour;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 30, 108, 60);
+  ctx.font = 'bold 28px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('12:00', 64, 70);
+  ctx.font = '11px monospace';
+  ctx.fillText(`dial ${clockId}`, 64, 112);
+  return canvas.toDataURL('image/png');
+}
+
+function mockImageDataUrl(): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const gradient = ctx.createLinearGradient(0, 0, 128, 128);
+  gradient.addColorStop(0, '#6d5dfc');
+  gradient.addColorStop(1, '#0bb5a5');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 128, 128);
+  return canvas.toDataURL('image/png');
+}
 
 export function installTauriMock() {
   mockWindows('main');
@@ -72,7 +215,19 @@ export function installTauriMock() {
         return devices;
       case 'get_device_info':
         await delay(300);
+        if (tokenRequiredIps.has(args.ipAddress as string) && !localTokens.has(args.ipAddress as string)) {
+          throw 'LOCAL_TOKEN_REQUIRED: device needs a valid LocalToken to read settings';
+        }
         return { ...deviceSettings };
+      case 'fetch_image_base64':
+        // A browser can't download cross-origin images for a canvas; return a
+        // generated 128 × 128 gradient instead.
+        await delay(200);
+        return mockImageDataUrl();
+      case 'set_local_token':
+        if (args.token == null) localTokens.delete(args.ipAddress as string);
+        else localTokens.set(args.ipAddress as string, args.token as number);
+        return null;
       case 'set_brightness':
         deviceSettings.brightness = args.value;
         return null;
@@ -91,23 +246,83 @@ export function installTauriMock() {
       case 'reboot_device':
       case 'upload_image_from_url':
       case 'upload_image_from_file':
-      case 'set_screen_text':
-      case 'send_pc_metrics':
         await delay(200);
         return null;
+      case 'upload_image_data':
+        await delay(200);
+        setScreen(args.ipAddress as string, args.screenIndex as number, {
+          kind: 'image', image: args.data as string, texts: [], clock_id: null, values: [],
+        });
+        return null;
+      case 'send_live_screen':
+        await delay(200);
+        setScreen(args.ipAddress as string, args.screenIndex as number, {
+          kind: 'live', image: args.background as string, texts: args.texts as MockScreen['texts'], clock_id: null, values: [],
+        });
+        return null;
+      case 'send_pc_metrics': {
+        await delay(200);
+        const ip = args.ipAddress as string;
+        const index = args.lcdIndex as number;
+        const current = sentScreens.get(ip)?.[index];
+        if (!current || (current.kind === 'dial' && current.clock_id === 625)) {
+          setScreen(ip, index, { kind: 'dial', image: null, texts: [], clock_id: 625, values: args.dispData as string[] });
+        }
+        return null;
+      }
+      case 'get_dial_previews':
+        await delay(400);
+        return {
+          independence: lcdIndependence,
+          screens: lcdClocks.map((id) => ({
+            clock_id: id,
+            select_index: 0,
+            name: dialNames[id] ?? null,
+            image: id && id !== 625 ? mockDialDataUrl(id) : null,
+          })),
+          whole: wholePickedAt
+            ? {
+              clock_id: 1527,
+              name: 'Duck Pop-up',
+              selected_at: wholePickedAt,
+              screens: [3001, 3002, 3003, 3004, 3005].map(mockDialDataUrl),
+            }
+            : null,
+        };
+      case 'get_device_screens':
+        return deviceScreens(args.ipAddress as string);
       case 'get_lcd_info':
         await delay(300);
         return {
           device_id: 300012345,
+          channel_type: 1,
+          lcd_independence: 1,
           independence_list: [
-            { lcd_independence: 1, lcd_list: lcdClocks.map((id) => ({ lcd_clock_id: id })) },
+            { lcd_independence: 1, lcd_list: lcdClocks.map((id) => ({ lcd_clock_id: id, clock_image_pixel_id: id ? `group1/mock/${id}` : '', lcd_select_index: 0 })) },
           ],
         };
       case 'activate_pc_monitor':
         lcdClocks[args.lcdIndex as number] = 625;
+        setScreen(args.ipAddress as string, args.lcdIndex as number, { kind: 'dial', image: null, texts: [], clock_id: 625, values: [] });
         return null;
       case 'get_system_metrics':
         return systemMetrics();
+      case 'get_dota2_status':
+        return dota2Status();
+      case 'get_dota2_setup':
+        return { dota_path: 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\dota 2 beta', config_installed: dotaConfigInstalled };
+      case 'install_dota2_gsi_config':
+        await delay(300);
+        dotaConfigInstalled = true;
+        return `${(args.dotaPath as string | null) ?? 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\dota 2 beta'}\\game\\dota\\cfg\\gamestate_integration\\gamestate_integration_divoom_monitor.cfg`;
+      case 'get_live_screen_idle':
+        return [0, 0, null, 0, 0];
+      case 'select_lcd_clock':
+        lcdClocks[args.lcdIndex as number] = args.clockId as number;
+        setScreen(args.ipAddress as string, args.lcdIndex as number, {
+          kind: 'dial', image: null, texts: [], clock_id: args.clockId as number, values: [],
+        });
+        return null;
       case 'get_close_to_tray':
         return closeToTray;
       case 'set_close_to_tray':

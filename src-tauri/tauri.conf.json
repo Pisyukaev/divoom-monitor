@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Divoom Monitor",
+        "title": "PixelHub",
         "width": 1280,
         "height": 900,
         "minWidth": 820,

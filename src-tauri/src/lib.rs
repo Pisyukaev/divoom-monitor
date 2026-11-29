@@ -1,8 +1,13 @@
 mod app_settings;
 mod device_commands;
+mod dial_preview;
 mod divoom_api;
+mod divoom_protocol;
+mod dota2;
 mod draw_commands;
+mod live_screen;
 mod models;
+mod screen_state;
 mod system_metrics;
 
 use std::sync::atomic::Ordering;
@@ -37,6 +42,7 @@ pub fn run() {
             }
 
             system_metrics::setup_sidecar_service();
+            tauri::async_runtime::spawn(dota2::start_gsi_server());
 
             let show_item = MenuItemBuilder::with_id("show", "Показать").build(app)?;
             let quit_item = MenuItemBuilder::with_id("quit", "Выход").build(app)?;
@@ -46,7 +52,7 @@ pub fn run() {
 
             let _tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("Divoom Monitor")
+                .tooltip("PixelHub")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
@@ -121,12 +127,22 @@ pub fn run() {
             device_commands::set_mirror_mode,
             device_commands::set_24_hours_mode,
             device_commands::reboot_device,
+            device_commands::set_local_token,
             draw_commands::upload_image_from_url,
             draw_commands::upload_image_from_file,
-            draw_commands::set_screen_text,
+            draw_commands::upload_image_data,
+            draw_commands::fetch_image_base64,
             draw_commands::get_lcd_info,
             draw_commands::activate_pc_monitor,
             draw_commands::send_pc_metrics,
+            draw_commands::select_lcd_clock,
+            live_screen::send_live_screen,
+            live_screen::get_live_screen_idle,
+            screen_state::get_device_screens,
+            dial_preview::get_dial_previews,
+            dota2::get_dota2_status,
+            dota2::get_dota2_setup,
+            dota2::install_dota2_gsi_config,
             system_metrics::get_system_metrics,
             app_settings::set_close_to_tray,
             app_settings::get_close_to_tray,
