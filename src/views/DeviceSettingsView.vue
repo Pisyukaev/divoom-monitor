@@ -6,7 +6,9 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { Monitor, SwitchButton, Operation, Picture, Odometer, Trophy, Delete } from '@element-plus/icons-vue';
 
 import DeviceScreensNow from '../components/times-gate/DeviceScreensNow.vue';
+import DeviceStatusDot from '../components/ui/DeviceStatusDot.vue';
 import { useDevices, isTimesGate } from '../composables/useDevices';
+import { reportWriteFailure } from '../composables/useDeviceStatus';
 import { invokeCommand } from '../api/times-gate';
 import { parseDeviceIp } from '../utils/device';
 
@@ -35,12 +37,6 @@ const tabs = computed(() => [
   ...(showScreens.value ? [{ key: 'games', label: t('device.tabs.games'), icon: Trophy }] : []),
 ]);
 
-const statusText = computed(() => {
-  if (device.value?.is_connected) return t('device.online');
-  if (device.value?.unreachable) return t('device.unreachable');
-  return t('device.unknown');
-});
-
 async function handleForget() {
   const current = device.value;
   if (!current?.ip_address) return;
@@ -68,8 +64,12 @@ async function handleReboot() {
   } catch {
     return;
   }
-  await invokeCommand('reboot_device', { ipAddress: deviceIp.value });
-  ElMessage.success(t('device.rebootSent'));
+  try {
+    await invokeCommand('reboot_device', { ipAddress: deviceIp.value });
+    ElMessage.success(t('device.rebootSent'));
+  } catch (error) {
+    reportWriteFailure(deviceIp.value, error);
+  }
 }
 </script>
 
@@ -85,10 +85,7 @@ async function handleReboot() {
           <el-tag v-if="device" size="small" effect="plain" round>{{ device.device_type }}</el-tag>
         </div>
         <div class="hero-meta">
-          <span class="meta-item">
-            <span class="app-status-dot" :class="{ 'is-online': device?.is_connected }" />
-            {{ statusText }}
-          </span>
+          <DeviceStatusDot :ip="deviceIp" label class="meta-item" />
           <span v-if="deviceIp" class="meta-item app-mono">{{ deviceIp }}</span>
           <span v-if="device?.mac_address" class="meta-item app-mono">{{ device.mac_address }}</span>
         </div>

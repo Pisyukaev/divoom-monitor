@@ -14,6 +14,7 @@ import {
   stopPcMonitorLoop,
   isPcMonitorRunning,
   rememberLcdDial,
+  pcMonitorDelivery,
 } from '../composables/usePcMonitorSend';
 import {
   selectedIndependence,
@@ -52,6 +53,20 @@ const selectedDisk = ref(FULLEST_DISK);
 const diskToSave = (disk: string) => (disk === FULLEST_DISK ? undefined : disk);
 const isActivating = ref(false);
 const sendError = ref<string | null>(null);
+
+/** Whether the metrics reach the device (usePcMonitorSend.ts). */
+const delivery = computed(() => (deviceIp.value ? pcMonitorDelivery.value[deviceIp.value] : undefined));
+const deliveryFailing = computed(() => !!delivery.value?.error);
+/** Ticks with the metrics refresh, for "N s ago". */
+const now = ref(Date.now());
+const deliveryText = computed(() => {
+  const at = delivery.value?.lastOkAt;
+  if (!at) return deliveryFailing.value ? t('systemMetrics.neverDelivered') : t('systemMetrics.waitingDelivery');
+  const seconds = Math.max(0, Math.round((now.value - at) / 1000));
+  return t('systemMetrics.lastDelivered', {
+    ago: seconds < 60 ? t('systemMetrics.secondsAgo', { n: seconds }) : new Date(at).toLocaleTimeString(),
+  });
+});
 
 let refreshTimer: number | undefined;
 let settingsLoaded = false;
@@ -226,7 +241,10 @@ onMounted(() => {
 
   loadMetrics();
   loadLcdInfo();
-  refreshTimer = window.setInterval(loadMetrics, 2000);
+  refreshTimer = window.setInterval(() => {
+    now.value = Date.now();
+    loadMetrics();
+  }, 2000);
 });
 
 onUnmounted(() => {
@@ -242,10 +260,14 @@ onUnmounted(() => {
       <div class="app-card-header">
         <div class="title-row">
           <span class="app-card-title">{{ t('systemMetrics.sendToDevice') }}</span>
-          <span class="status-pill" :class="{ active: autoSendEnabled }">
-            <span class="app-status-dot" :class="{ 'is-online': autoSendEnabled }" />
-            {{ autoSendEnabled ? t('systemMetrics.statusSending') : t('systemMetrics.statusIdle') }}
+          <span class="status-pill" :class="{ active: autoSendEnabled && !deliveryFailing }">
+            <span class="app-status-dot"
+              :class="{ 'is-online': autoSendEnabled && !deliveryFailing, 'is-offline': autoSendEnabled && deliveryFailing }" />
+            <template v-if="!autoSendEnabled">{{ t('systemMetrics.statusIdle') }}</template>
+            <template v-else-if="deliveryFailing">{{ t('systemMetrics.statusFailing') }}</template>
+            <template v-else>{{ t('systemMetrics.statusSending') }}</template>
           </span>
+          <span v-if="autoSendEnabled" class="app-muted delivery">{{ deliveryText }}</span>
         </div>
         <el-tooltip :content="t('systemMetrics.refreshScreens')" placement="top">
           <el-button :icon="Refresh" text circle :loading="isLoadingLcd" @click="loadLcdInfo" />
@@ -291,6 +313,8 @@ onUnmounted(() => {
 
         <el-alert v-if="sendError" type="error" :title="sendError" show-icon :closable="true"
           @close="sendError = null" />
+        <el-alert v-else-if="autoSendEnabled && deliveryFailing" type="error" show-icon :closable="false"
+          :title="t('systemMetrics.deliveryFailed')" :description="delivery?.error ?? ''" />
       </div>
     </section>
 
@@ -386,8 +410,14 @@ onUnmounted(() => {
 
 .title-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 6px 12px;
+}
+
+.title-row .app-card-title,
+.status-pill {
+  white-space: nowrap;
 }
 
 .status-pill {
@@ -405,6 +435,10 @@ onUnmounted(() => {
 .status-pill.active {
   background: color-mix(in srgb, var(--app-success) 14%, transparent);
   color: var(--app-success);
+}
+
+.delivery {
+  font-size: 12px;
 }
 
 .lcd-alert {

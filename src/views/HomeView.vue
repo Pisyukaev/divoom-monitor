@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { Refresh, ArrowRight, Search, Plus } from '@element-plus/icons-vue';
 
 import DeviceCardScreens from '../components/times-gate/DeviceCardScreens.vue';
+import DeviceStatusDot from '../components/ui/DeviceStatusDot.vue';
 import { useDevices, getDeviceRouteId, isTimesGate } from '../composables/useDevices';
 
 const { t } = useI18n();
@@ -44,7 +45,7 @@ onMounted(() => {
         <div class="device-body">
           <div class="device-title-row">
             <span class="device-name">{{ device.name }}</span>
-            <span class="app-status-dot" :class="{ 'is-online': device.is_connected }" />
+            <DeviceStatusDot :ip="device.ip_address" label class="card-status" />
           </div>
           <div class="app-muted">{{ device.device_type }}</div>
           <dl class="device-props">
@@ -91,6 +92,11 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.card-status {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
 .header-actions {
   display: flex;
   flex-wrap: wrap;

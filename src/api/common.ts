@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-import { DivoomDevice } from '../types/device';
+import type { DeviceStatus, DivoomDevice } from '../types/device';
 
 export const scanDevices = async (): Promise<DivoomDevice[]> => {
   try {
@@ -20,12 +20,12 @@ export const setTrayLabels = async (show: string, quit: string): Promise<void> =
   }
 };
 
-/** True when a Divoom device answers at `ipAddress` on the LAN (no cloud needed). */
-export const probeDevice = async (ipAddress: string): Promise<boolean> => {
+/** How the device at `ipAddress` answers on the LAN (no cloud needed). */
+export const checkDevice = async (ipAddress: string): Promise<DeviceStatus> => {
   try {
-    await invoke('probe_device', { ipAddress });
-    return true;
-  } catch {
-    return false;
+    return await invoke<DeviceStatus>('check_device', { ipAddress });
+  } catch (err) {
+    console.error('Error checking device:', err);
+    return 'unreachable';
   }
 };
