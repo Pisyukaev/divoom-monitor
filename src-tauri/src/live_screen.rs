@@ -19,7 +19,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use image::DynamicImage;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -64,6 +64,8 @@ struct LiveScreen {
     /// Goes into the background URL so the device downloads a new one.
     version: u64,
     templates: HashMap<u32, String>,
+    /// Kept for the app's preview of the screen (`current`).
+    texts: Vec<LiveText>,
     sent_at: Instant,
     /// Last time the device fetched the background or a value.
     last_fetch: Option<Instant>,
@@ -119,7 +121,14 @@ pub async fn send_live_screen(
         let templates = texts.iter().map(|t| (t.id, t.template.clone())).collect();
         screens.insert(
             key,
-            LiveScreen { gif, version, templates, sent_at: Instant::now(), last_fetch: None },
+            LiveScreen {
+                gif,
+                version,
+                templates,
+                texts: texts.clone(),
+                sent_at: Instant::now(),
+                last_fetch: None,
+            },
         );
         version
     };
@@ -147,8 +156,48 @@ pub async fn send_live_screen(
         SEND_TIMEOUT,
     )
     .await
-    .map(|_| ())
+    .map(|_| crate::screen_state::set_live(&ip_address, screen_index))
     .map_err(|e| format!("Failed to send live screen: {}", e))
+}
+
+/// A live text as the device shows it now; fields stay snake_case on the JS side.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ShownText {
+    pub text: String,
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub font: u32,
+    pub color: String,
+    pub align: u32,
+}
+
+/// A live screen's background GIF and its texts with the values the device
+/// gets now, or `None` if the screen is not live.
+pub async fn current(ip_address: &str, screen_index: u32) -> Option<(Vec<u8>, Vec<ShownText>)> {
+    let (gif, texts) = {
+        let screens = lock(screens());
+        let s = screens.get(&(ip_address.to_string(), screen_index))?;
+        (s.gif.clone(), s.texts.clone())
+    };
+    let metrics = if texts.iter().any(|t| uses_metrics(&t.template)) {
+        cached_metrics().await
+    } else {
+        None
+    };
+    let texts = texts
+        .into_iter()
+        .map(|t| ShownText {
+            text: render_template(&t.template, metrics.as_ref()),
+            x: t.x,
+            y: t.y,
+            width: t.width,
+            font: t.font,
+            color: t.color,
+            align: t.align,
+        })
+        .collect();
+    Some((gif, texts))
 }
 
 fn encode_gif(img: DynamicImage) -> Result<Vec<u8>, String> {
@@ -537,6 +586,7 @@ mod tests {
                 gif: vec![1, 2, 3],
                 version: 1,
                 templates: HashMap::new(),
+                texts: Vec::new(),
                 sent_at: Instant::now(),
                 last_fetch: None,
             },

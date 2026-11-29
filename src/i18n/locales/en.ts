@@ -150,6 +150,17 @@ export default {
     textSent: 'Text sent to device',
     textSendError: 'Error sending to the device: {error}',
   },
+  deviceScreens: {
+    title: 'On the device now',
+    hint: 'Dials chosen in the Divoom app (previews from the Divoom cloud), or what this app sent over them.',
+    unknown: 'Unknown',
+    loading: 'Loading…',
+    empty: 'Empty',
+    noPreview: 'No preview',
+    image: 'Picture from the app',
+    live: 'Live values',
+    dial: 'Dial #{id}',
+  },
   screenManager: {
     title: 'Times Gate screens',
     hint: 'Pick a screen to change its image',

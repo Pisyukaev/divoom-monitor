@@ -1,11 +1,13 @@
 mod app_settings;
 mod device_commands;
+mod dial_preview;
 mod divoom_api;
 mod divoom_protocol;
 mod dota2;
 mod draw_commands;
 mod live_screen;
 mod models;
+mod screen_state;
 mod system_metrics;
 
 use std::sync::atomic::Ordering;
@@ -136,6 +138,9 @@ pub fn run() {
             draw_commands::select_lcd_clock,
             live_screen::send_live_screen,
             live_screen::get_live_screen_idle,
+            screen_state::get_device_screens,
+            dial_preview::get_dial_previews,
+            dial_preview::get_dial_names,
             dota2::get_dota2_status,
             dota2::get_dota2_setup,
             dota2::install_dota2_gsi_config,

@@ -13,6 +13,10 @@ use crate::models::{
 pub const CLOUD_BASE_URL: &str = "https://app.divoom-gz.com";
 pub const PATH_FIND_DEVICE: &str = "/Device/ReturnSameLANDevice";
 pub const PATH_5LCD_INFO: &str = "/Channel/Get5LcdInfoV2";
+pub const PATH_DIAL_TYPES: &str = "/Channel/GetDialType";
+pub const PATH_DIAL_LIST: &str = "/Channel/GetDialList";
+/// Divoom file host: `<FILE_BASE_URL>/<file id>` (e.g. a dial's `ClockImagePixelId`).
+pub const FILE_BASE_URL: &str = "https://f.divoom-gz.com";
 
 /// Number of LCDs on a Times Gate.
 pub const LCD_COUNT: usize = 5;
@@ -178,6 +182,11 @@ pub fn parse_lcd_info(json: &Value, device_id: u64) -> LcdInfoResponse {
                                         .get("LcdClockId")
                                         .and_then(Value::as_u64)
                                         .unwrap_or(0),
+                                    clock_image_pixel_id: lcd
+                                        .get("ClockImagePixelId")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or_default()
+                                        .to_string(),
                                 })
                                 .collect()
                         })
@@ -324,6 +333,38 @@ pub fn send_http_item_list(lcd_index: u32, background_gif_url: &str, items: &[Ne
         "BackgroudGif": background_gif_url,
         "ItemList": items
     })
+}
+
+/// `Channel/GetDialType`: the dial categories.
+pub fn parse_dial_types(json: &Value) -> Vec<String> {
+    json.get("DialTypeList")
+        .and_then(Value::as_array)
+        .map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+/// Body of `Channel/GetDialList` (POST, JSON); pages start at 1.
+pub fn dial_list_body(dial_type: &str, page: u32) -> Value {
+    json!({ "DialType": dial_type, "Page": page })
+}
+
+/// `Channel/GetDialList`: `(ClockId, Name)` of one page, and the category's total.
+pub fn parse_dial_list(json: &Value) -> (Vec<(u64, String)>, u64) {
+    let dials = json
+        .get("DialList")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|d| {
+                    let id = d.get("ClockId")?.as_u64()?;
+                    let name = d.get("Name").and_then(Value::as_str).unwrap_or_default();
+                    Some((id, name.trim().to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let total = json.get("TotalNum").and_then(Value::as_u64).unwrap_or(0);
+    (dials, total)
 }
 
 /// Body of the cloud `Channel/Get5LcdInfoV2` request (POST, JSON).
@@ -525,7 +566,7 @@ mod tests {
                     "LcdIndependPos": 1,
                     "LcdList": [
                         { "LcdClockId": 57 },
-                        { "LcdSelectIndex": 0, "LcdClockId": 625, "ClockImagePixelId": "" },
+                        { "LcdSelectIndex": 0, "LcdClockId": 625, "ClockImagePixelId": "group1/M00/AB" },
                         {}, { "LcdClockId": 61 }, { "LcdClockId": 59 }
                     ]
                 }
@@ -545,6 +586,23 @@ mod tests {
             .map(|l| l.lcd_clock_id)
             .collect();
         assert_eq!(clocks, [57, 625, 0, 61, 59]);
+        assert_eq!(info.independence_list[1].lcd_list[1].clock_image_pixel_id, "group1/M00/AB");
+        assert_eq!(info.independence_list[1].lcd_list[0].clock_image_pixel_id, "");
+    }
+
+    #[test]
+    fn parses_dial_catalogue() {
+        let types = json!({ "ReturnCode": 0, "DialTypeList": ["Social", "Game"] });
+        assert_eq!(parse_dial_types(&types), ["Social", "Game"]);
+        let list = json!({
+            "ReturnCode": 0,
+            "DialList": [{ "ClockId": 252, "Name": "New Twitch Stream" }, { "Name": "no id" }],
+            "TotalNum": 2
+        });
+        let (dials, total) = parse_dial_list(&list);
+        assert_eq!(dials, [(252, "New Twitch Stream".to_string())]);
+        assert_eq!(total, 2);
+        assert_eq!(dial_list_body("Game", 2), json!({ "DialType": "Game", "Page": 2 }));
     }
 
     // --- requests ----------------------------------------------------------

@@ -33,6 +33,9 @@ pub struct DeviceSettings {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LcdInfo {
     pub lcd_clock_id: u64,
+    /// Preview file of the dial (`https://f.divoom-gz.com/<id>`); empty if none.
+    #[serde(default)]
+    pub clock_image_pixel_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
