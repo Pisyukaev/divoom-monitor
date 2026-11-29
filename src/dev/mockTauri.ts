@@ -63,6 +63,63 @@ function systemMetrics() {
   };
 }
 
+// Dota 2: run `__mockDota2(true)` in the console to start a match, `(false)` to end it.
+let dotaConfigInstalled = false;
+let dotaMatchStart: number | null = null;
+(window as unknown as { __mockDota2: (on: boolean) => void }).__mockDota2 = (on) => {
+  dotaMatchStart = on ? Date.now() : null;
+};
+
+function dota2Status() {
+  const t = dotaMatchStart === null ? 0 : Math.floor((Date.now() - dotaMatchStart) / 1000);
+  const game = {
+    active: dotaMatchStart !== null,
+    game_state: dotaMatchStart !== null ? 'DOTA_GAMERULES_STATE_GAME_IN_PROGRESS' : null,
+    hero: dotaMatchStart !== null ? 'npc_dota_hero_juggernaut' : '',
+    team: 'dire',
+    level: 6 + Math.floor(t / 20),
+    alive: t % 60 < 50,
+    respawn_seconds: t % 60 < 50 ? 0 : 60 - (t % 60),
+    health: 900 - (t % 30) * 10,
+    max_health: 1100,
+    mana: 300,
+    max_mana: 420,
+    gold: 600 + t * 7,
+    gpm: 480,
+    xpm: 520,
+    buyback_cost: 700 + t,
+    kills: Math.floor(t / 15),
+    deaths: Math.floor(t / 60),
+    assists: Math.floor(t / 10),
+    last_hits: t * 2,
+    denies: Math.floor(t / 4),
+    kill_streak: Math.floor(t / 15) % 4,
+    radiant_score: 4 + Math.floor(t / 12),
+    dire_score: 6 + Math.floor(t / 15),
+    clock_time: 300 + t,
+    daytime: true,
+    items: ['item_phase_boots', t > 20 ? 'item_battle_fury' : null, 'item_magic_wand', null, null, null],
+    backpack: [null, null, null],
+    neutral: null,
+  };
+  const clock = `${Math.floor(game.clock_time / 60)}:${String(game.clock_time % 60).padStart(2, '0')}`;
+  const values: Record<string, string> = game.active
+    ? {
+      dota_hero: 'Juggernaut', dota_level: String(game.level),
+      dota_state: game.alive ? `Level ${game.level}` : `Dead ${game.respawn_seconds}s`,
+      dota_hp: String(game.health), dota_max_hp: String(game.max_health),
+      dota_mana: String(game.mana), dota_max_mana: String(game.max_mana),
+      dota_gold: String(game.gold), dota_gpm: String(game.gpm), dota_xpm: String(game.xpm),
+      dota_buyback: String(game.buyback_cost), dota_kills: String(game.kills),
+      dota_deaths: String(game.deaths), dota_assists: String(game.assists),
+      dota_lh: String(game.last_hits), dota_dn: String(game.denies), dota_streak: String(game.kill_streak),
+      dota_radiant: String(game.radiant_score), dota_dire: String(game.dire_score),
+      dota_clock: clock, dota_daytime: 'Day',
+    }
+    : {};
+  return { listening: true, port: 47631, error: null, connected: true, game, values };
+}
+
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function mockImageDataUrl(): string {
@@ -138,6 +195,19 @@ export function installTauriMock() {
         return null;
       case 'get_system_metrics':
         return systemMetrics();
+      case 'get_dota2_status':
+        return dota2Status();
+      case 'get_dota2_setup':
+        return { dota_path: 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\dota 2 beta', config_installed: dotaConfigInstalled };
+      case 'install_dota2_gsi_config':
+        await delay(300);
+        dotaConfigInstalled = true;
+        return `${(args.dotaPath as string | null) ?? 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\dota 2 beta'}\\game\\dota\\cfg\\gamestate_integration\\gamestate_integration_divoom_monitor.cfg`;
+      case 'get_live_screen_idle':
+        return [0, 0, null, 0, 0];
+      case 'select_lcd_clock':
+        lcdClocks[args.lcdIndex as number] = args.clockId as number;
+        return null;
       case 'get_close_to_tray':
         return closeToTray;
       case 'set_close_to_tray':

@@ -223,6 +223,22 @@ pub async fn activate_pc_monitor(
     Ok(())
 }
 
+/// Puts dial `clock_id` back on one LCD (e.g. the one it showed before a game).
+#[tauri::command]
+pub async fn select_lcd_clock(
+    ip_address: String,
+    device_id: u64,
+    lcd_independence: u64,
+    lcd_index: u32,
+    clock_id: u64,
+) -> Result<(), String> {
+    let payload = proto::set_clock_select_id(device_id, lcd_independence, lcd_index, clock_id);
+    send_command(&ip_address, &payload)
+        .await
+        .map_err(|e| format!("Failed to select dial: {}", e))?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn send_pc_metrics(
     ip_address: String,
@@ -424,6 +440,17 @@ mod tests {
         let mut out = std::io::Cursor::new(Vec::new());
         img.write_to(&mut out, image::ImageOutputFormat::Png).unwrap();
         out.into_inner()
+    }
+
+    #[tokio::test]
+    async fn select_lcd_clock_sends_the_given_dial() {
+        let server = ok_device().await;
+        select_lcd_clock(host(&server), 300038420, 978, 2, 12).await.unwrap();
+
+        let body = &sent_bodies(&server).await[0];
+        assert_eq!(body["Command"], "Channel/SetClockSelectId");
+        assert_eq!(body["ClockId"], 12);
+        assert_eq!(body["LcdIndex"], 2);
     }
 
     #[tokio::test]

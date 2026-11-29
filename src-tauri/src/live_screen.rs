@@ -64,6 +64,9 @@ struct LiveScreen {
     /// Goes into the background URL so the device downloads a new one.
     version: u64,
     templates: HashMap<u32, String>,
+    sent_at: Instant,
+    /// Last time the device fetched the background or a value.
+    last_fetch: Option<Instant>,
 }
 
 type ScreenKey = (String, u32);
@@ -82,6 +85,22 @@ pub fn forget(ip_address: &str, screen_index: u32) {
     lock(screens()).remove(&(ip_address.to_string(), screen_index));
 }
 
+/// For each of the 5 screens of a device: seconds since the device last
+/// fetched anything of its live screen (or since it was sent, if never), or
+/// `None` if the screen is not live. A device polls every `UPDATE_SECONDS`,
+/// so a long silence means it no longer shows the screen (e.g. it rebooted).
+#[tauri::command]
+pub fn get_live_screen_idle(ip_address: String) -> Vec<Option<u64>> {
+    let screens = lock(screens());
+    (0..5)
+        .map(|i| {
+            screens
+                .get(&(ip_address.clone(), i))
+                .map(|s| s.last_fetch.unwrap_or(s.sent_at).elapsed().as_secs())
+        })
+        .collect()
+}
+
 #[tauri::command]
 pub async fn send_live_screen(
     ip_address: String,
@@ -98,7 +117,10 @@ pub async fn send_live_screen(
         let key = (ip_address.clone(), screen_index);
         let version = screens.get(&key).map_or(1, |s| s.version + 1);
         let templates = texts.iter().map(|t| (t.id, t.template.clone())).collect();
-        screens.insert(key, LiveScreen { gif, version, templates });
+        screens.insert(
+            key,
+            LiveScreen { gif, version, templates, sent_at: Instant::now(), last_fetch: None },
+        );
         version
     };
 
@@ -256,6 +278,15 @@ async fn respond(path: &str, peer: IpAddr) -> Response {
         return Response::status(403, "Forbidden");
     }
 
+    if !peer.is_loopback() {
+        let key = match &route {
+            Route::Background { ip, screen } | Route::Text { ip, screen, .. } => (ip.clone(), *screen),
+        };
+        if let Some(s) = lock(screens()).get_mut(&key) {
+            s.last_fetch = Some(Instant::now());
+        }
+    }
+
     match route {
         Route::Background { ip, screen } => {
             let gif = lock(screens()).get(&(ip, screen)).map(|s| s.gif.clone());
@@ -271,7 +302,8 @@ async fn respond(path: &str, peer: IpAddr) -> Response {
             let Some(template) = template else {
                 return Response::status(404, "Not Found");
             };
-            let metrics = cached_metrics().await;
+            // Game screens don't need a (slow) metrics reading.
+            let metrics = if uses_metrics(&template) { cached_metrics().await } else { None };
             let text = render_template(&template, metrics.as_ref());
             Response {
                 status: 200,
@@ -295,6 +327,11 @@ async fn cached_metrics() -> Option<SystemMetrics> {
     let metrics = get_system_metrics().await.ok()?;
     *cache = Some((Instant::now(), metrics.clone()));
     Some(metrics)
+}
+
+/// True if the template has a placeholder other than the game ones.
+fn uses_metrics(template: &str) -> bool {
+    template.split('{').skip(1).any(|part| !part.starts_with("dota_"))
 }
 
 /// Path of a `GET` request line, without the query string.
@@ -374,6 +411,9 @@ pub fn render_template(template: &str, metrics: Option<&SystemMetrics>) -> Strin
 
 /// `None` for an unknown key; `Some(None)` when the value is unavailable.
 fn placeholder_value(key: &str, metrics: Option<&SystemMetrics>) -> Option<Option<String>> {
+    if key.starts_with("dota_") {
+        return crate::dota2::placeholder_value(key);
+    }
     const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
     let whole = |v: f32| format!("{:.0}", v);
     let value = |f: fn(&SystemMetrics) -> Option<String>| metrics.and_then(f);
@@ -461,6 +501,14 @@ mod tests {
     }
 
     #[test]
+    fn game_placeholders_skip_metrics() {
+        assert!(!uses_metrics("K {dota_kills}"));
+        assert!(uses_metrics("{dota_kills} {cpu}"));
+        assert!(!uses_metrics("plain"));
+        assert_eq!(render_template("{dota_nope}", None), "{dota_nope}");
+    }
+
+    #[test]
     fn parses_get_paths_and_routes() {
         assert_eq!(
             request_path("GET /text/192.168.1.5/2/7?x=1 HTTP/1.1\r\nHost: a\r\n\r\n"),
@@ -485,11 +533,18 @@ mod tests {
         let ip = "10.9.8.7";
         lock(screens()).insert(
             (ip.to_string(), 1),
-            LiveScreen { gif: vec![1, 2, 3], version: 1, templates: HashMap::new() },
+            LiveScreen {
+                gif: vec![1, 2, 3],
+                version: 1,
+                templates: HashMap::new(),
+                sent_at: Instant::now(),
+                last_fetch: None,
+            },
         );
 
         let own = respond("/bg/10.9.8.7/1/1.gif", ip.parse().unwrap()).await;
         assert_eq!((own.status, own.body), (200, vec![1, 2, 3]));
+        assert_eq!(get_live_screen_idle(ip.into()), vec![None, Some(0), None, None, None]);
 
         let other = respond("/bg/10.9.8.7/1/1.gif", "10.9.8.6".parse().unwrap()).await;
         assert_eq!(other.status, 403);

@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n';
 import AppSidebar from './components/layout/AppSidebar.vue';
 import { sendConfigsToAllDevices } from './composables/useAutoSendConfig';
 import { startPcMonitorForAllDevices } from './composables/usePcMonitorSend';
+import { startDota2Watcher } from './composables/useDota2';
 import { syncLocalTokens } from './utils/localToken';
 
 const { t } = useI18n();
@@ -14,6 +15,7 @@ onMounted(async () => {
   await syncLocalTokens();
   startPcMonitorForAllDevices();
   sendConfigsToAllDevices();
+  startDota2Watcher();
 });
 </script>
 

@@ -5,6 +5,7 @@ import DeviceSettingsView from '../views/DeviceSettingsView.vue';
 import CommonSettingsView from '../views/CommonSettingsView.vue';
 import DisplaySettingsView from '../views/DisplaySettingsView.vue';
 import SystemMetricsView from '../views/SystemMetricsView.vue';
+import GamesView from '../views/GamesView.vue';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -44,6 +45,11 @@ const router = createRouter({
           path: 'system',
           name: 'SystemMetrics',
           component: SystemMetricsView,
+        },
+        {
+          path: 'games',
+          name: 'Games',
+          component: GamesView,
         },
       ],
     },

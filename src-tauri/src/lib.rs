@@ -2,6 +2,7 @@ mod app_settings;
 mod device_commands;
 mod divoom_api;
 mod divoom_protocol;
+mod dota2;
 mod draw_commands;
 mod live_screen;
 mod models;
@@ -39,6 +40,7 @@ pub fn run() {
             }
 
             system_metrics::setup_sidecar_service();
+            tauri::async_runtime::spawn(dota2::start_gsi_server());
 
             let show_item = MenuItemBuilder::with_id("show", "Показать").build(app)?;
             let quit_item = MenuItemBuilder::with_id("quit", "Выход").build(app)?;
@@ -131,7 +133,12 @@ pub fn run() {
             draw_commands::get_lcd_info,
             draw_commands::activate_pc_monitor,
             draw_commands::send_pc_metrics,
+            draw_commands::select_lcd_clock,
             live_screen::send_live_screen,
+            live_screen::get_live_screen_idle,
+            dota2::get_dota2_status,
+            dota2::get_dota2_setup,
+            dota2::install_dota2_gsi_config,
             system_metrics::get_system_metrics,
             app_settings::set_close_to_tray,
             app_settings::get_close_to_tray,

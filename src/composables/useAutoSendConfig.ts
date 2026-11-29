@@ -51,6 +51,11 @@ export async function sendConfigsToAllDevices(): Promise<void> {
       if (!device.ip_address) {
         return; // Skip devices without IP
       }
+      // The game screens are on (or were, before a restart mid-match); the
+      // saved screens are put back when the match ends (useDota2.ts).
+      if (localStorage.getItem(`dota2_restore_${device.ip_address}`)) {
+        return;
+      }
 
       const deviceId = getDeviceId(device);
       const stored = localStorage.getItem(`screen_configs_${deviceId}`);
