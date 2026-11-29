@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Pisyukaev/divoom-monitor/releases"><img src="https://img.shields.io/github/v/release/Pisyukaev/divoom-monitor?style=flat-square" alt="Релиз" /></a>
-  <a href="https://github.com/Pisyukaev/divoom-monitor/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Pisyukaev/divoom-monitor?style=flat-square" alt="Лицензия" /></a>
+  <a href="https://github.com/Pisyukaev/pixelhub/releases"><img src="https://img.shields.io/github/v/release/Pisyukaev/pixelhub?style=flat-square" alt="Релиз" /></a>
+  <a href="https://github.com/Pisyukaev/pixelhub/blob/master/LICENSE"><img src="https://img.shields.io/github/license/Pisyukaev/pixelhub?style=flat-square" alt="Лицензия" /></a>
 </p>
 
 <p align="center">
@@ -67,7 +67,7 @@
 
 ## Установка
 
-Скачайте последний релиз со страницы [Releases](https://github.com/Pisyukaev/divoom-monitor/releases) и запустите установщик.
+Скачайте последний релиз со страницы [Releases](https://github.com/Pisyukaev/pixelhub/releases) и запустите установщик.
 
 Приложение поддерживает автообновление — при выходе новой версии вы получите уведомление прямо в настройках.
 
@@ -86,8 +86,8 @@
 
 ```bash
 # Клонировать репозиторий
-git clone https://github.com/Pisyukaev/divoom-monitor.git
-cd divoom-monitor
+git clone https://github.com/Pisyukaev/pixelhub.git
+cd pixelhub
 
 # Установить зависимости
 pnpm install
