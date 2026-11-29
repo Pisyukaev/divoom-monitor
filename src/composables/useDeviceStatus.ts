@@ -4,7 +4,9 @@ import { ElMessage } from 'element-plus';
 import { checkDevice } from '../api/common';
 import i18n from '../i18n';
 import type { DeviceStatus } from '../types/device';
+import { sendSavedScreens } from './useDeviceMoves';
 import { useDevices } from './useDevices';
+import { reactivatePcMonitor } from './usePcMonitorSend';
 
 /**
  * How each listed device answers on the LAN (`check_device`: a cheap
@@ -22,10 +24,29 @@ let timer: number | undefined;
 let running = false;
 let lastRound = 0;
 
+/** A device that just started answers before it is ready for pictures. */
+const RECONNECT_DELAY_MS = 3000;
+
 async function check(ip: string): Promise<DeviceStatus> {
   const status = await checkDevice(ip);
+  const previous = statuses.value[ip];
   statuses.value[ip] = status;
+  if (previous === 'unreachable' && status !== 'unreachable') {
+    setTimeout(() => void restoreAfterReconnect(ip), RECONNECT_DELAY_MS);
+  }
   return status;
+}
+
+/**
+ * The device answers again after it didn't, e.g. it lost power and lost what
+ * the app had put on it: PC Monitor is selected again, then the saved screens
+ * are sent again.
+ */
+async function restoreAfterReconnect(ip: string): Promise<void> {
+  if (statuses.value[ip] === 'unreachable') return;
+  console.log(`[Status] ${ip} answers again; restoring PC Monitor and saved screens`);
+  await reactivatePcMonitor(ip);
+  await sendSavedScreens(ip);
 }
 
 async function checkAll(force = false): Promise<void> {

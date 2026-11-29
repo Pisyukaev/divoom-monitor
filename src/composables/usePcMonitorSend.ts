@@ -271,6 +271,22 @@ export async function resumePcMonitor(deviceIp: string): Promise<void> {
 }
 
 /**
+ * The device answers again after it didn't (e.g. it lost power). Seen on a
+ * Times Gate: after a power cycle the PC Monitor screen shows another picture
+ * while UpdatePCParaInfo still succeeds, and selecting ClockId 625 again
+ * brings it back. Does nothing if PC Monitor is off or paused (a game).
+ */
+export async function reactivatePcMonitor(deviceIp: string): Promise<void> {
+  const settings = loadPcMonitorSettings(deviceIp);
+  if (!settings?.enabled || isPcMonitorPaused(deviceIp)) return;
+  if (await activateWithRetry(deviceIp, settings.lcdIndex)) {
+    if (!isPcMonitorPaused(deviceIp) && !isPcMonitorRunning(deviceIp)) {
+      startPcMonitorLoop(deviceIp, settings.lcdIndex);
+    }
+  }
+}
+
+/**
  * The device moved from `from` to `to` (its settings already did): stops the
  * loop for the old IP and starts it for the new one, if enabled.
  */
