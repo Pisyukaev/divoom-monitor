@@ -66,7 +66,7 @@ const answers = (ip: string) =>
 /** Commands that go to the device itself (not to the cloud or the PC). */
 const DEVICE_COMMANDS = new Set([
   'get_device_info', 'set_brightness', 'set_switch_screen', 'set_temperature_mode', 'set_mirror_mode',
-  'set_24_hours_mode', 'reboot_device', 'upload_image_data', 'send_live_screen', 'send_pc_metrics',
+  'set_24_hours_mode', 'reboot_device', 'set_ambient_light', 'upload_image_data', 'send_live_screen', 'send_pc_metrics',
   'activate_pc_monitor', 'select_lcd_clock',
 ]);
 
@@ -352,6 +352,12 @@ export function installTauriMock() {
       case 'set_24_hours_mode':
         deviceSettings.time24_flag = args.value;
         return null;
+      case 'set_ambient_light': {
+        const color = (args.light as { color: string }).color;
+        if (!/^#[0-9a-f]{6}$/i.test(color)) throw `Invalid color "${color}", expected #rrggbb`;
+        await delay(100);
+        return null;
+      }
       case 'reboot_device':
       case 'upload_image_from_url':
       case 'upload_image_from_file':

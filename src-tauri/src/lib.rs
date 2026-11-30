@@ -88,6 +88,7 @@ pub fn run() {
             device_commands::set_mirror_mode,
             device_commands::set_24_hours_mode,
             device_commands::reboot_device,
+            device_commands::set_ambient_light,
             device_commands::set_local_token,
             device_commands::check_device,
             draw_commands::upload_image_from_url,

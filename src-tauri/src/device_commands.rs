@@ -97,6 +97,30 @@ pub async fn reboot_device(ip_address: String) -> Result<(), String> {
     write(&ip_address, proto::sys_reboot()).await
 }
 
+/// The Times Gate's ambient light (all zones). The device can't report it on
+/// the LAN, so the frontend keeps the last values (`ambient_light_<ip>`).
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct AmbientLight {
+    pub on: bool,
+    /// 0..=100
+    pub brightness: u8,
+    /// `SelectEffect`, 0..AMBIENT_EFFECT_COUNT; 5 is one steady `color`.
+    pub effect: u8,
+    /// `#rrggbb`
+    pub color: String,
+}
+
+#[tauri::command]
+pub async fn set_ambient_light(ip_address: String, light: AmbientLight) -> Result<(), String> {
+    let color = proto::normalize_hex_color(&light.color)
+        .ok_or_else(|| format!("Invalid color {:?}, expected #rrggbb", light.color))?;
+    write(
+        &ip_address,
+        proto::set_rgb_info(light.on, light.brightness, light.effect, &color),
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,7 +160,19 @@ mod tests {
 
         let s = device_expecting(json!({ "Command": "Device/SysReboot" })).await;
         reboot_device(host(&s)).await.unwrap();
+
+        let s = device_expecting(proto::set_rgb_info(true, 60, 4, "#12abef")).await;
+        let light = AmbientLight { on: true, brightness: 60, effect: 4, color: "#12ABEF".into() };
+        set_ambient_light(host(&s), light).await.unwrap();
         // `expect(1)` is verified when each MockServer drops.
+    }
+
+    #[tokio::test]
+    async fn ambient_light_rejects_a_bad_color_without_sending() {
+        let light = AmbientLight { on: true, brightness: 50, effect: 4, color: "red".into() };
+        // Nothing listens on port 9: a send would fail with another message.
+        let err = set_ambient_light("127.0.0.1:9".into(), light).await.unwrap_err();
+        assert!(err.starts_with("Invalid color"), "{err}");
     }
 
     #[tokio::test]
