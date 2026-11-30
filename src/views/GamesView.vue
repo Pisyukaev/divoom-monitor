@@ -4,11 +4,13 @@ import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { open } from '@tauri-apps/plugin-dialog';
-import { Document, Monitor, VideoPlay } from '@element-plus/icons-vue';
+import { Document, Grid, Monitor, RefreshLeft, VideoPlay } from '@element-plus/icons-vue';
 
 import SettingRow from '../components/ui/SettingRow.vue';
 import { getDota2Setup, installDota2GsiConfig } from '../api/dota2';
 import {
+  dota2Layout,
+  dota2Preset,
   loadDota2Settings,
   restoreDeviceScreens,
   saveDota2Settings,
@@ -16,7 +18,18 @@ import {
   useDota2,
 } from '../composables/useDota2';
 import type { Dota2Setup } from '../types/dota2';
-import { buildDota2Screens, SAMPLE_GAME, SAMPLE_HERO_NAME } from '../utils/dota2Screens';
+import {
+  buildDota2Screens,
+  DOTA2_PRESET_IDS,
+  DOTA2_WIDGETS,
+  presetLayout,
+  SAMPLE_GAME,
+  SAMPLE_HERO_NAME,
+  sameLayout,
+  type Dota2Layout,
+  type Dota2PresetId,
+  type Dota2WidgetId,
+} from '../utils/dota2Screens';
 import { parseDeviceIp } from '../utils/device';
 import { renderScreen } from '../utils/screenRender';
 
@@ -26,10 +39,47 @@ const { status, showing } = useDota2();
 
 const deviceIp = computed(() => parseDeviceIp(route.params.id as string));
 
-const enabled = ref(deviceIp.value ? loadDota2Settings(deviceIp.value).enabled : false);
+const initialSettings = deviceIp.value ? loadDota2Settings(deviceIp.value) : { enabled: false };
+const enabled = ref(initialSettings.enabled);
 watch(enabled, (value) => {
   if (deviceIp.value) saveDota2Settings(deviceIp.value, { enabled: value });
 });
+
+// Layout: a preset, then single screens changed. Saved at once; during a match
+// the next poll re-sends only the screens whose widget changed.
+const preset = ref<Dota2PresetId>(dota2Preset(initialSettings));
+const layout = ref<Dota2Layout>(dota2Layout(initialSettings));
+const layoutModified = computed(() => !sameLayout(layout.value, presetLayout(preset.value)));
+
+function saveLayout() {
+  if (!deviceIp.value) return;
+  saveDota2Settings(deviceIp.value, {
+    preset: preset.value,
+    // Unchanged preset: no list, so an improved preset reaches the device later.
+    screens: layoutModified.value ? [...layout.value] : undefined,
+  });
+}
+
+function choosePreset(value: Dota2PresetId) {
+  preset.value = value;
+  layout.value = presetLayout(value);
+  saveLayout();
+}
+
+/** `'none'` in the picker stands for "keep the screen as it is" (null in the layout). */
+function chooseWidget(screen: number, value: Dota2WidgetId | 'none') {
+  const next = [...layout.value];
+  next[screen] = value === 'none' ? null : value;
+  layout.value = next;
+  saveLayout();
+}
+
+const presetOptions = computed(() =>
+  DOTA2_PRESET_IDS.map((id) => ({ value: id, label: t(`games.preset.${id}`) })));
+const widgetOptions = computed(() => [
+  ...DOTA2_WIDGETS.map((id) => ({ value: id, label: t(`games.widget.${id}`) })),
+  { value: 'none', label: t('games.widget.none') },
+]);
 
 const setup = ref<Dota2Setup | null>(null);
 const installing = ref(false);
@@ -83,7 +133,7 @@ async function toggleDeviceScreens() {
 }
 
 // Preview: the current match, or a sample one.
-const previews = ref<string[]>([]);
+const previews = ref<(string | null)[]>([]);
 let renderSeq = 0;
 
 async function renderPreviews() {
@@ -91,22 +141,19 @@ async function renderPreviews() {
   const game = inMatch.value && status.value ? status.value.game : SAMPLE_GAME;
   const values = inMatch.value && status.value ? status.value.values : undefined;
   const heroName = values?.dota_hero ?? SAMPLE_HERO_NAME;
-  const screens = buildDota2Screens(game, heroName);
+  const screens = buildDota2Screens(game, heroName, layout.value);
   const rendered = await Promise.all(
-    screens.map((s) => renderScreen(s.config, { paint: s.paint, values }).then((r) => r.dataUrl)),
+    [0, 1, 2, 3, 4].map((i) => {
+      const screen = screens.find((s) => s.config.screenIndex === i);
+      return screen
+        ? renderScreen(screen.config, { paint: screen.paint, values }).then((r) => r.dataUrl)
+        : Promise.resolve(null);
+    }),
   );
   if (seq === renderSeq) previews.value = rendered;
 }
 
-watch(() => [inMatch.value, status.value?.values, status.value?.game], renderPreviews, { deep: true });
-
-const screenTitles = computed(() => [
-  t('games.screenHero'),
-  t('games.screenGold'),
-  t('games.screenItems'),
-  t('games.screenKda'),
-  t('games.screenMatch'),
-]);
+watch(() => [inMatch.value, status.value?.values, status.value?.game, layout.value], renderPreviews, { deep: true });
 
 let setupTimer: number | undefined;
 onMounted(() => {
@@ -164,15 +211,37 @@ onUnmounted(() => window.clearInterval(setupTimer));
         </el-button>
       </div>
       <div class="app-card-body">
+        <SettingRow :icon="Grid" :title="t('games.layout')" :description="t('games.layoutDesc')">
+          <el-tag v-if="layoutModified" type="warning" effect="light" round>{{ t('games.modified') }}</el-tag>
+          <el-button v-if="layoutModified" :icon="RefreshLeft" :disabled="!deviceIp" @click="choosePreset(preset)">
+            {{ t('games.resetToPreset') }}
+          </el-button>
+          <el-select :model-value="preset" class="preset-select" :disabled="!deviceIp"
+            @update:model-value="choosePreset">
+            <el-option v-for="o in presetOptions" :key="o.value" :value="o.value" :label="o.label" />
+          </el-select>
+        </SettingRow>
+
         <p class="app-muted preview-note">
           {{ inMatch ? t('games.previewLive') : t('games.previewSample') }}
         </p>
         <div class="preview-strip">
-          <figure v-for="(title, i) in screenTitles" :key="i" class="preview">
+          <figure v-for="i in 5" :key="i" class="preview">
             <div class="lcd">
-              <img v-if="previews[i]" :src="previews[i]" :alt="title" draggable="false" />
+              <img v-if="previews[i - 1]" :src="previews[i - 1]!" :alt="t('games.screenN', { n: i })"
+                draggable="false" />
+              <div v-else-if="previews.length && !layout[i - 1]" class="lcd-kept">
+                {{ t('games.keptHint') }}
+              </div>
             </div>
-            <figcaption>{{ i + 1 }}. {{ title }}</figcaption>
+            <figcaption>
+              <span class="screen-no">{{ i }}.</span>
+              <el-select :model-value="layout[i - 1] ?? 'none'" size="small" :disabled="!deviceIp"
+                :aria-label="t('games.screenN', { n: i })"
+                @update:model-value="(v: Dota2WidgetId | 'none') => chooseWidget(i - 1, v)">
+                <el-option v-for="o in widgetOptions" :key="o.value" :value="o.value" :label="o.label" />
+              </el-select>
+            </figcaption>
           </figure>
         </div>
       </div>
@@ -246,13 +315,35 @@ onUnmounted(() => window.clearInterval(setupTimer));
   image-rendering: pixelated;
 }
 
+.lcd-kept {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #8a93a6;
+  background: repeating-linear-gradient(135deg, #0b0d12 0 8px, #11141b 8px 16px);
+}
+
 figcaption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12.5px;
   color: var(--el-text-color-secondary);
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+figcaption .el-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.preset-select {
+  width: 180px;
 }
 
 @media (max-width: 760px) {

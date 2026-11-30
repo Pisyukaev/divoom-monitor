@@ -3,12 +3,15 @@ import type { ScreenConfig, TextElement } from '../types/screen';
 import { loadScreenImage, SCREEN_SIZE, type ScreenPainter } from './screenRender';
 
 /**
- * The five Times Gate screens shown during a Dota 2 match:
- *   0 hero (portrait, level / respawn, HP, mana)
- *   1 gold (gold, GPM, buyback)
- *   2 inventory (gold, items, backpack, neutral item)
- *   3 KDA (kills / deaths / assists, last hits, XPM, streak)
- *   4 match (team scores, clock, day / night)
+ * The Times Gate screens shown during a Dota 2 match. Each screen shows one
+ * widget, chosen per device (a preset, then single screens changed):
+ *   hero (portrait, level / respawn, HP, mana)
+ *   gold (gold, GPM, buyback)
+ *   inventory (gold, items, backpack, neutral item)
+ *   kda (kills / deaths / assists, last hits, XPM, streak)
+ *   match (team scores, clock, day / night)
+ *   vitals (HP and mana big), farm (GPM / XPM big, LH / DN), clock
+ * The default preset is the original fixed layout: hero, gold, inventory, kda, match.
  *
  * Backgrounds and labels are drawn here; the numbers are `{dota_*}`
  * placeholders that the device draws and refreshes itself (live_screen.rs),
@@ -144,7 +147,7 @@ async function drawItemSlot(
   ctx.restore();
 }
 
-function heroScreen(game: Dota2Game, heroName: string): GameScreen {
+function heroScreen(game: Dota2Game, heroName: string, screenIndex: number): GameScreen {
   const paint: ScreenPainter = async (ctx) => {
     verticalGradient(ctx, '#1A1F2B', '#07090D');
     const img = game.hero ? await loadUrl(heroImageUrl(game.hero)) : null;
@@ -165,7 +168,7 @@ function heroScreen(game: Dota2Game, heroName: string): GameScreen {
     paint,
     signature: `hero:${game.hero}`,
     config: {
-      screenIndex: 0,
+      screenIndex,
       textIds: [],
       texts: [
         live(1, '{dota_state}', 6, 82, COLORS.gold),
@@ -176,7 +179,7 @@ function heroScreen(game: Dota2Game, heroName: string): GameScreen {
   };
 }
 
-function goldScreen(): GameScreen {
+function goldScreen(screenIndex: number): GameScreen {
   const paint: ScreenPainter = (ctx) => {
     const bg = ctx.createRadialGradient(26, 34, 4, 40, 50, 110);
     bg.addColorStop(0, '#3A2A0C');
@@ -208,7 +211,7 @@ function goldScreen(): GameScreen {
     paint,
     signature: 'gold',
     config: {
-      screenIndex: 1,
+      screenIndex,
       textIds: [],
       texts: [
         live(1, '{dota_gold}', 52, 32, COLORS.gold, 20),
@@ -219,7 +222,7 @@ function goldScreen(): GameScreen {
   };
 }
 
-function inventoryScreen(game: Dota2Game): GameScreen {
+function inventoryScreen(game: Dota2Game, screenIndex: number): GameScreen {
   const items = [...game.items, null, null, null, null, null, null].slice(0, 6);
   const backpack = [...game.backpack, null, null, null].slice(0, 3);
   const paint: ScreenPainter = async (ctx) => {
@@ -261,7 +264,7 @@ function inventoryScreen(game: Dota2Game): GameScreen {
     paint,
     signature: `items:${items.join(',')}|${backpack.join(',')}|${game.neutral ?? ''}`,
     config: {
-      screenIndex: 2,
+      screenIndex,
       textIds: [],
       // A live value also lets useDota2 notice when the device drops this screen.
       texts: [live(1, 'Gold {dota_gold}', 4, 1, COLORS.gold)],
@@ -269,7 +272,7 @@ function inventoryScreen(game: Dota2Game): GameScreen {
   };
 }
 
-function kdaScreen(): GameScreen {
+function kdaScreen(screenIndex: number): GameScreen {
   const columns = [
     { title: 'KILLS', color: COLORS.kills, key: 'dota_kills' },
     { title: 'DEATHS', color: COLORS.deaths, key: 'dota_deaths' },
@@ -294,7 +297,7 @@ function kdaScreen(): GameScreen {
     paint,
     signature: 'kda',
     config: {
-      screenIndex: 3,
+      screenIndex,
       textIds: [],
       texts: [
         ...columns.map((col, i) =>
@@ -307,7 +310,7 @@ function kdaScreen(): GameScreen {
   };
 }
 
-function matchScreen(game: Dota2Game): GameScreen {
+function matchScreen(game: Dota2Game, screenIndex: number): GameScreen {
   const team = game.team === 'radiant' || game.team === 'dire' ? game.team : null;
   const paint: ScreenPainter = (ctx) => {
     ctx.fillStyle = '#07090D';
@@ -335,7 +338,7 @@ function matchScreen(game: Dota2Game): GameScreen {
     paint,
     signature: `match:${team ?? ''}`,
     config: {
-      screenIndex: 4,
+      screenIndex,
       textIds: [],
       texts: [
         live(1, '{dota_radiant}', 25, 26, '#FFFFFF', 20),
@@ -347,9 +350,164 @@ function matchScreen(game: Dota2Game): GameScreen {
   };
 }
 
-/** The five game screens for the current state of the match. */
-export function buildDota2Screens(game: Dota2Game, heroName: string): GameScreen[] {
-  return [heroScreen(game, heroName), goldScreen(), inventoryScreen(game), kdaScreen(), matchScreen(game)];
+/** Health and mana in big digits, with the hero's state (level or respawn). */
+function vitalsScreen(screenIndex: number): GameScreen {
+  const paint: ScreenPainter = (ctx) => {
+    verticalGradient(ctx, '#0E1A12', '#06080C', 0, 64);
+    verticalGradient(ctx, '#0D1424', '#06080C', 64, SCREEN_SIZE);
+    label(ctx, 'HEALTH', 8, 22, COLORS.hp, 8, 'left');
+    ctx.fillStyle = COLORS.hp;
+    ctx.fillRect(8, 58, 112, 2);
+    label(ctx, 'MANA', 8, 68, COLORS.mana, 8, 'left');
+    ctx.fillStyle = COLORS.mana;
+    ctx.fillRect(8, 104, 112, 2);
+  };
+  return {
+    paint,
+    signature: 'vitals',
+    config: {
+      screenIndex,
+      textIds: [],
+      texts: [
+        live(1, '{dota_state}', 8, 3, COLORS.gold),
+        live(2, '{dota_hp}', 8, 34, '#FFFFFF', 20),
+        live(3, '/ {dota_max_hp}', 64, 38, COLORS.hp),
+        live(4, '{dota_mana}', 8, 80, '#FFFFFF', 20),
+        live(5, '/ {dota_max_mana}', 64, 84, COLORS.mana),
+      ],
+    },
+  };
+}
+
+/** Farm: GPM and XPM in big digits, last hits and denies. */
+function farmScreen(screenIndex: number): GameScreen {
+  const paint: ScreenPainter = (ctx) => {
+    verticalGradient(ctx, '#1B1608', '#07080C');
+    label(ctx, 'GPM', 8, 6, COLORS.goldDim, 8, 'left');
+    label(ctx, 'XPM', 8, 44, COLORS.xp, 8, 'left');
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(8, 84, 112, 1);
+    label(ctx, 'LAST HITS / DENIES', 8, 90, '#5D6578', 7, 'left');
+  };
+  return {
+    paint,
+    signature: 'farm',
+    config: {
+      screenIndex,
+      textIds: [],
+      texts: [
+        live(1, '{dota_gpm}', 8, 18, COLORS.gold, 20),
+        live(2, '{dota_xpm}', 8, 56, COLORS.xp, 20),
+        live(3, '{dota_lh} / {dota_dn}', 8, 104, '#FFFFFF'),
+      ],
+    },
+  };
+}
+
+/** The game clock alone, big, with day / night. */
+function clockScreen(game: Dota2Game, screenIndex: number): GameScreen {
+  const paint: ScreenPainter = (ctx) => {
+    const bg = ctx.createRadialGradient(64, 56, 8, 64, 64, 96);
+    bg.addColorStop(0, '#1C2233');
+    bg.addColorStop(1, '#05060A');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, SCREEN_SIZE, SCREEN_SIZE);
+    label(ctx, 'GAME TIME', 64, 24, '#5D6578', 8);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(24, 76, 80, 1);
+    // A sun or a moon, as of the last re-send; the text below is live.
+    ctx.beginPath();
+    ctx.arc(24, 98, 7, 0, Math.PI * 2);
+    ctx.fillStyle = game.daytime ? '#FFD27A' : '#9DB4FF';
+    ctx.fill();
+    if (!game.daytime) {
+      ctx.beginPath();
+      ctx.arc(28, 95, 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#121828';
+      ctx.fill();
+    }
+  };
+  return {
+    paint,
+    signature: `clock:${game.daytime}`,
+    config: {
+      screenIndex,
+      textIds: [],
+      texts: [
+        live(1, '{dota_clock}', 40, 44, '#FFFFFF', 32),
+        live(2, '{dota_daytime}', 38, 91, '#FFD27A'),
+      ],
+    },
+  };
+}
+
+/** What a game screen can show. `null` in a layout keeps the screen as it is. */
+export const DOTA2_WIDGETS = ['hero', 'gold', 'inventory', 'kda', 'match', 'vitals', 'farm', 'clock'] as const;
+export type Dota2WidgetId = (typeof DOTA2_WIDGETS)[number];
+/** One entry per screen, 0–4. */
+export type Dota2Layout = (Dota2WidgetId | null)[];
+
+/**
+ * Ready-made layouts. `default` is the original fixed layout and stays what a
+ * device shows until the user picks something else.
+ */
+export const DOTA2_PRESETS = {
+  default: ['hero', 'gold', 'inventory', 'kda', 'match'],
+  economy: ['hero', 'gold', 'farm', 'inventory', 'match'],
+  fight: ['hero', 'vitals', 'kda', 'inventory', 'match'],
+  minimal: ['hero', null, null, null, 'match'],
+} as const satisfies Record<string, readonly (Dota2WidgetId | null)[]>;
+export type Dota2PresetId = keyof typeof DOTA2_PRESETS;
+export const DOTA2_PRESET_IDS = Object.keys(DOTA2_PRESETS) as Dota2PresetId[];
+export const DEFAULT_DOTA2_PRESET: Dota2PresetId = 'default';
+
+export function presetLayout(preset: Dota2PresetId): Dota2Layout {
+  return [...(DOTA2_PRESETS[preset] ?? DOTA2_PRESETS.default)];
+}
+
+/** A layout of exactly five entries; unknown widget ids become `null`. */
+export function normalizeLayout(layout: unknown): Dota2Layout | null {
+  if (!Array.isArray(layout)) return null;
+  return Array.from({ length: 5 }, (_, i) => {
+    const id = layout[i];
+    return (DOTA2_WIDGETS as readonly unknown[]).includes(id) ? (id as Dota2WidgetId) : null;
+  });
+}
+
+export function sameLayout(a: Dota2Layout, b: Dota2Layout): boolean {
+  return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
+function buildWidget(widget: Dota2WidgetId, game: Dota2Game, heroName: string, screenIndex: number): GameScreen {
+  switch (widget) {
+    case 'hero': return heroScreen(game, heroName, screenIndex);
+    case 'gold': return goldScreen(screenIndex);
+    case 'inventory': return inventoryScreen(game, screenIndex);
+    case 'kda': return kdaScreen(screenIndex);
+    case 'match': return matchScreen(game, screenIndex);
+    case 'vitals': return vitalsScreen(screenIndex);
+    case 'farm': return farmScreen(screenIndex);
+    case 'clock': return clockScreen(game, screenIndex);
+  }
+}
+
+/**
+ * The game screens of `layout` for the current state of the match, one per
+ * screen that shows a widget (`config.screenIndex` says which). The widget id
+ * is part of the signature, so changing a screen's widget re-sends it.
+ */
+export function buildDota2Screens(
+  game: Dota2Game,
+  heroName: string,
+  layout: Dota2Layout = presetLayout(DEFAULT_DOTA2_PRESET),
+): GameScreen[] {
+  const screens: GameScreen[] = [];
+  layout.slice(0, 5).forEach((widget, i) => {
+    if (!widget) return;
+    const screen = buildWidget(widget, game, heroName, i);
+    screens.push({ ...screen, signature: `${widget}|${screen.signature}` });
+  });
+  return screens;
 }
 
 export const SAMPLE_HERO_NAME = 'Shadow Fiend';
