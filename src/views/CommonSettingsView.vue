@@ -6,7 +6,9 @@ import { ElMessage } from 'element-plus';
 import { Refresh, SwitchButton, Sunny, CopyDocument, Clock, Histogram, Key } from '@element-plus/icons-vue';
 
 import SettingRow from '../components/ui/SettingRow.vue';
+import AmbientLightCard from '../components/times-gate/AmbientLightCard.vue';
 import { useDevice } from '../composables/useDevice';
+import { useDevices, isTimesGate } from '../composables/useDevices';
 import { reportWriteFailure } from '../composables/useDeviceStatus';
 import { invokeCommand } from '../api/times-gate';
 import { commands } from '../constants';
@@ -21,6 +23,12 @@ const deviceId = computed(() => route.params.id as string);
 const deviceIp = computed(() => parseDeviceIp(deviceId.value) ?? '');
 
 const { settings, isLoadingSettings, settingsError, tokenRequired, fetchDeviceSettings } = useDevice();
+const { findByRouteId } = useDevices();
+
+// The ambient light command is checked on a Times Gate only; as with the screen
+// editor, it shows for a device whose model isn't known yet.
+const device = computed(() => findByRouteId(deviceId.value));
+const showLight = computed(() => Boolean(deviceIp.value) && (!device.value || isTimesGate(device.value)));
 
 function reload() {
   fetchDeviceSettings(deviceId.value);
@@ -157,6 +165,8 @@ const temperatureMode = computed(() => settings.value?.temperature_mode ?? undef
           <div v-else-if="!isLoadingSettings" class="placeholder app-muted">{{ t('control.notLoaded') }}</div>
         </div>
       </section>
+
+      <AmbientLightCard v-if="showLight" :device-ip="deviceIp" />
 
       <section class="app-card">
         <div class="app-card-header">

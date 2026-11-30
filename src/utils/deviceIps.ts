@@ -18,6 +18,7 @@ const IP_KEY_PREFIXES = [
   'dota2_dials_',
   'dial_state_',
   'lcd_independence_',
+  'ambient_light_',
 ];
 
 export interface IpMove {

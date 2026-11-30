@@ -250,6 +250,40 @@ pub fn sys_reboot() -> Value {
     json!({ "Command": "Device/SysReboot" })
 }
 
+/// Light effects of the Times Gate's ambient light (`SelectEffect`).
+pub const AMBIENT_EFFECT_COUNT: u8 = 12;
+
+/// `Channel/SetRGBInfo`: the Times Gate's ambient light, all zones at once.
+/// Not in the official docs; fields from the Divoom Android app
+/// (`WifiChannelSetRGBInfoRequest`), which always sends the whole struct.
+/// Checked on a Times Gate (webcam): `OnOff: 0` turns every zone off
+/// (`KeyOnOff: 0` only part of it); effect 5 is one steady `Color`, and 4, 8,
+/// 9, 11 animate it (the others pick their own colours, see
+/// `AMBIENT_EFFECTS` in src/utils/ambientLight.ts); a new `Color` with the
+/// same effect applies at once. The device answers `Channel/GetRGBInfo` over the cloud (MQTT),
+/// not on the LAN, so the app can't read the current light back.
+pub fn set_rgb_info(on: bool, brightness: u8, effect: u8, color: &str) -> Value {
+    let effect = effect.min(AMBIENT_EFFECT_COUNT - 1);
+    json!({
+        "Command": "Channel/SetRGBInfo",
+        "OnOff": u8::from(on),
+        "KeyOnOff": 1,
+        "Brightness": brightness.min(100),
+        "Color": color,
+        "ColorCycle": 0,
+        // 0 = all zones (1 = border, 2 = background, each with its own effect list).
+        "SelectLightIndex": 0,
+        "LightList": [{ "SelectEffect": effect }, { "SelectEffect": effect }, { "SelectEffect": effect }]
+    })
+}
+
+/// `#rrggbb`, the colour format the device takes (lower case, as the Divoom app sends it).
+pub fn normalize_hex_color(color: &str) -> Option<String> {
+    let hex = color.strip_prefix('#')?;
+    (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
+        .then(|| format!("#{}", hex.to_ascii_lowercase()))
+}
+
 /// One-hot `LcdArray` for a single screen; out-of-range index selects none.
 pub fn lcd_array_for(screen_index: u32) -> [u8; LCD_COUNT] {
     let mut lcd_array = [0u8; LCD_COUNT];
@@ -626,6 +660,36 @@ mod tests {
     #[test]
     fn device_url_matches_docs() {
         assert_eq!(device_post_url("10.0.0.5"), "http://10.0.0.5/post");
+    }
+
+    #[test]
+    fn rgb_info_matches_what_the_device_took() {
+        // The exact payload that lit the Times Gate green (webcam, 2026-11-30; effect 4 "breathes").
+        assert_eq!(
+            set_rgb_info(true, 100, 4, "#00ff00"),
+            json!({
+                "Command": "Channel/SetRGBInfo",
+                "OnOff": 1,
+                "KeyOnOff": 1,
+                "Brightness": 100,
+                "Color": "#00ff00",
+                "ColorCycle": 0,
+                "SelectLightIndex": 0,
+                "LightList": [{ "SelectEffect": 4 }, { "SelectEffect": 4 }, { "SelectEffect": 4 }]
+            })
+        );
+        let off = set_rgb_info(false, 250, 99, "#000000");
+        assert_eq!(off["OnOff"], 0);
+        assert_eq!(off["Brightness"], 100, "clamped");
+        assert_eq!(off["LightList"][0]["SelectEffect"], 11, "clamped to the last effect");
+    }
+
+    #[test]
+    fn hex_colors_are_normalized() {
+        assert_eq!(normalize_hex_color("#FF00aa").as_deref(), Some("#ff00aa"));
+        assert_eq!(normalize_hex_color("ff00aa"), None);
+        assert_eq!(normalize_hex_color("#fff"), None);
+        assert_eq!(normalize_hex_color("#gg0000"), None);
     }
 
     #[test]
