@@ -8,6 +8,7 @@ mod image_store;
 mod draw_commands;
 mod live_screen;
 mod models;
+mod pc_monitor;
 mod screen_state;
 mod system_metrics;
 mod tray;
@@ -108,6 +109,9 @@ pub fn run() {
             dota2::get_dota2_setup,
             dota2::install_dota2_gsi_config,
             system_metrics::get_system_metrics,
+            pc_monitor::start_pc_monitor,
+            pc_monitor::stop_pc_monitor,
+            pc_monitor::get_pc_monitor_status,
             app_settings::set_close_to_tray,
             app_settings::get_close_to_tray,
             tray::set_tray_labels,

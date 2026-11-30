@@ -17,6 +17,19 @@ export interface SystemMetrics {
   disks: DiskUsage[];
 }
 
+/** Whether PC Monitor metrics reach a device (`PcMonitorStatus` in pc_monitor.rs). */
+export interface PcMonitorStatus {
+  running: boolean;
+  /** When metrics last reached the device (ms since epoch), in this session. */
+  last_ok_at: number | null;
+  /** The last send failed with this error; null once one succeeds. */
+  error: string | null;
+  /** Failed sends in a row. */
+  failures: number;
+  /** When the next send is due (ms since epoch), while the loop runs. */
+  next_send_at: number | null;
+}
+
 export interface LcdInfo {
   lcd_clock_id: number;
   /** Preview file of the dial on the Divoom file host; empty if none. */
