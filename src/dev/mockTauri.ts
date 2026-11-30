@@ -234,9 +234,69 @@ function mockImageDataUrl(): string {
   return canvas.toDataURL('image/png');
 }
 
+// PC Monitor loops (pc_monitor.rs): one send at a time, the delay doubles up
+// to 30 s while the device fails, and a start on a running loop sends at once.
+interface MockPcLoop {
+  lcdIndex: number;
+  disk: string | null;
+  failures: number;
+  timer?: number;
+}
+interface MockPcStatus {
+  running: boolean;
+  last_ok_at: number | null;
+  error: string | null;
+  failures: number;
+  next_send_at: number | null;
+}
+const pcLoops = new Map<string, MockPcLoop>();
+const pcStatus: Record<string, MockPcStatus> = {};
+
+function pcDispData(disk: string | null): string[] {
+  const m = systemMetrics();
+  const chosen = m.disks.find((d) => d.mount_point === disk);
+  const diskPct = chosen ? chosen.usage_percent : Math.max(...m.disks.map((d) => d.usage_percent));
+  const pct = (v: number) => `${Math.round(v)}%`;
+  return [
+    pct(m.cpu_usage), pct(m.gpu_usage), `${Math.round(m.cpu_temperature)} C`, `${Math.round(m.gpu_temperature)} C`,
+    pct((m.memory_used / m.memory_total) * 100), pct(diskPct),
+  ];
+}
+
+function startPcLoop(ip: string, lcdIndex: number, disk: string | null, send: (args: Record<string, unknown>) => Promise<unknown>) {
+  const existing = pcLoops.get(ip);
+  if (existing) window.clearTimeout(existing.timer);
+  const loop: MockPcLoop = { lcdIndex, disk, failures: 0 };
+  pcLoops.set(ip, loop);
+  const status = (pcStatus[ip] ??= { running: true, last_ok_at: null, error: null, failures: 0, next_send_at: null });
+  status.running = true;
+  const tick = async () => {
+    try {
+      await send({ ipAddress: ip, lcdIndex: loop.lcdIndex, dispData: pcDispData(loop.disk) });
+      loop.failures = 0;
+      Object.assign(status, { last_ok_at: Date.now(), error: null });
+    } catch (e) {
+      loop.failures += 1;
+      status.error = `Failed to send PC metrics: ${String(e)}`;
+    }
+    if (pcLoops.get(ip) !== loop) return;
+    const delay = loop.failures === 0 ? 2000 : Math.min(2000 * 2 ** (loop.failures - 1), 30000);
+    Object.assign(status, { failures: loop.failures, next_send_at: Date.now() + delay });
+    loop.timer = window.setTimeout(tick, delay);
+  };
+  void tick();
+}
+
+function stopPcLoop(ip: string) {
+  const loop = pcLoops.get(ip);
+  if (loop) window.clearTimeout(loop.timer);
+  pcLoops.delete(ip);
+  if (pcStatus[ip]) Object.assign(pcStatus[ip], { running: false, next_send_at: null });
+}
+
 export function installTauriMock() {
   mockWindows('main');
-  mockIPC(async (cmd, payload) => {
+  const handle = async (cmd: string, payload: unknown): Promise<unknown> => {
     const args = (payload ?? {}) as Record<string, unknown>;
     // A device that is off (`__mockDeviceOff`) fails every command sent to it.
     if (typeof args.ipAddress === 'string' && DEVICE_COMMANDS.has(cmd) && !answers(args.ipAddress)) {
@@ -395,10 +455,20 @@ export function installTauriMock() {
         return null;
       case 'plugin:dialog|open':
         return null;
+      case 'start_pc_monitor':
+        startPcLoop(args.ipAddress as string, args.lcdIndex as number, (args.disk as string | null) ?? null,
+          (sendArgs) => handle('send_pc_metrics', sendArgs));
+        return null;
+      case 'stop_pc_monitor':
+        stopPcLoop(args.ipAddress as string);
+        return null;
+      case 'get_pc_monitor_status':
+        return structuredClone(pcStatus);
       default:
         console.warn('[tauri-mock] unhandled command', cmd, args);
         return null;
     }
-  });
+  };
+  mockIPC(handle);
   console.info('[tauri-mock] Tauri IPC is mocked (browser dev mode)');
 }

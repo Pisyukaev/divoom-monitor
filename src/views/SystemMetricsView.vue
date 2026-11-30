@@ -14,7 +14,8 @@ import {
   stopPcMonitorLoop,
   isPcMonitorRunning,
   rememberLcdDial,
-  pcMonitorDelivery,
+  pcMonitorStatus,
+  refreshPcMonitorStatus,
 } from '../composables/usePcMonitorSend';
 import {
   selectedIndependence,
@@ -54,19 +55,29 @@ const diskToSave = (disk: string) => (disk === FULLEST_DISK ? undefined : disk);
 const isActivating = ref(false);
 const sendError = ref<string | null>(null);
 
-/** Whether the metrics reach the device (usePcMonitorSend.ts). */
-const delivery = computed(() => (deviceIp.value ? pcMonitorDelivery.value[deviceIp.value] : undefined));
+/** Whether the metrics reach the device (the Rust loop's status, pc_monitor.rs). */
+const delivery = computed(() => (deviceIp.value ? pcMonitorStatus.value[deviceIp.value] : undefined));
 const deliveryFailing = computed(() => !!delivery.value?.error);
 /** Ticks with the metrics refresh, for "N s ago". */
 const now = ref(Date.now());
 const deliveryText = computed(() => {
-  const at = delivery.value?.lastOkAt;
-  if (!at) return deliveryFailing.value ? t('systemMetrics.neverDelivered') : t('systemMetrics.waitingDelivery');
-  const seconds = Math.max(0, Math.round((now.value - at) / 1000));
-  return t('systemMetrics.lastDelivered', {
-    ago: seconds < 60 ? t('systemMetrics.secondsAgo', { n: seconds }) : new Date(at).toLocaleTimeString(),
-  });
+  const at = delivery.value?.last_ok_at;
+  const text = !at
+    ? deliveryFailing.value
+      ? t('systemMetrics.neverDelivered')
+      : t('systemMetrics.waitingDelivery')
+    : t('systemMetrics.lastDelivered', {
+        ago: secondsAgo(at) < 60 ? t('systemMetrics.secondsAgo', { n: secondsAgo(at) }) : new Date(at).toLocaleTimeString(),
+      });
+  // While the device doesn't answer, the loop retries less and less often.
+  const next = delivery.value?.next_send_at;
+  if (!deliveryFailing.value || !next) return text;
+  return `${text} · ${t('systemMetrics.nextAttempt', { n: Math.max(0, Math.ceil((next - now.value) / 1000)) })}`;
 });
+
+function secondsAgo(at: number): number {
+  return Math.max(0, Math.round((now.value - at) / 1000));
+}
 
 let refreshTimer: number | undefined;
 let settingsLoaded = false;
@@ -200,9 +211,9 @@ function persistAndSync(enabled: boolean, lcdIndex: number) {
   savePcMonitorSettings(deviceIp.value, { lcdIndex, enabled, disk: diskToSave(selectedDisk.value) });
 
   if (enabled) {
-    startPcMonitorLoop(deviceIp.value, lcdIndex);
+    void startPcMonitorLoop(deviceIp.value, lcdIndex);
   } else {
-    stopPcMonitorLoop(deviceIp.value);
+    void stopPcMonitorLoop(deviceIp.value);
   }
 }
 
@@ -217,19 +228,30 @@ watch(selectedScreen, (newIndex) => {
   persistAndSync(true, newIndex);
 });
 
-// The running loop reads the disk from the settings on every send.
+// A running loop gets the new disk at once.
 watch(selectedDisk, (disk) => {
   if (!settingsLoaded || !deviceIp.value) return;
   const saved = loadPcMonitorSettings(deviceIp.value);
+  const lcdIndex = saved?.lcdIndex ?? selectedScreen.value;
   savePcMonitorSettings(deviceIp.value, {
-    lcdIndex: saved?.lcdIndex ?? selectedScreen.value,
+    lcdIndex,
     enabled: saved?.enabled ?? false,
     disk: diskToSave(disk),
   });
+  if (isPcMonitorRunning(deviceIp.value)) void startPcMonitorLoop(deviceIp.value, lcdIndex);
 });
 
-onMounted(() => {
+onMounted(async () => {
+  loadMetrics();
+  loadLcdInfo();
+  refreshTimer = window.setInterval(() => {
+    now.value = Date.now();
+    loadMetrics();
+    void refreshPcMonitorStatus();
+  }, 2000);
+
   if (deviceIp.value) {
+    await refreshPcMonitorStatus();
     const saved = loadPcMonitorSettings(deviceIp.value);
     if (saved) {
       selectedScreen.value = saved.lcdIndex;
@@ -238,13 +260,6 @@ onMounted(() => {
     }
   }
   settingsLoaded = true;
-
-  loadMetrics();
-  loadLcdInfo();
-  refreshTimer = window.setInterval(() => {
-    now.value = Date.now();
-    loadMetrics();
-  }, 2000);
 });
 
 onUnmounted(() => {

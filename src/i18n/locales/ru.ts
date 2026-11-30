@@ -155,6 +155,7 @@ export default {
     waitingDelivery: 'Ждём первую отправку…',
     neverDelivered: 'Ещё ничего не дошло',
     deliveryFailed: 'Метрики не доходят до устройства',
+    nextAttempt: 'следующая попытка через {n} с',
     refreshScreens: 'Обновить информацию об экранах',
     screen: 'Экран устройства',
     screenN: 'Экран {n}',

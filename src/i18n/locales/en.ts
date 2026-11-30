@@ -155,6 +155,7 @@ export default {
     waitingDelivery: 'Waiting for the first send…',
     neverDelivered: 'Nothing delivered yet',
     deliveryFailed: 'Metrics do not reach the device',
+    nextAttempt: 'next attempt in {n} s',
     refreshScreens: 'Reload screen info',
     screen: 'Device screen',
     screenN: 'Screen {n}',
