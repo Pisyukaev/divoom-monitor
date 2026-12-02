@@ -1,6 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "divoom-monitor",
+  "productName": "PixelHub",
+  "mainBinaryName": "PixelHub",
   "version": "0.1.1",
   "identifier": "com.batma.divoom-monitor",
   "build": {
