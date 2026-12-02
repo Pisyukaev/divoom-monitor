@@ -23,19 +23,17 @@ Var LegacyStartMenuShortcut
 ; it only when this installer was the one that installed it. The marker lives in the template's
 ; per-product key (HKLM because installMode = perMachine); updates keep it.
 !define PAWNIO_UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO"
-!define PAWNIO_SERVICEKEY "SYSTEM\CurrentControlSet\Services\PawnIO"
 !define PAWNIO_MARKER "PawnIOInstalledByUs"
 ; Set in NSIS_HOOK_PREUNINSTALL, before the template may delete the per-product key.
 Var RemovePawnIO
 
-; Pushes 1 if PawnIO is installed (its Apps entry or its driver service exists), else 0.
+; Pushes 1 if PawnIO is installed (its Apps entry exists), else 0. PawnIO is only distributed
+; through its own setup, which always creates that entry. Its driver service is no sign: PawnIO's
+; uninstaller leaves a loaded driver and its service key until the next reboot (checked).
 ; The Apps entry is in the 64-bit view, which the template's SetContext selects on x64.
 !macro IsPawnIOInstalled
   Push $0
   ReadRegStr $0 HKLM "${PAWNIO_UNINSTKEY}" "DisplayName"
-  ${If} $0 == ""
-    ReadRegStr $0 HKLM "${PAWNIO_SERVICEKEY}" "ImagePath"
-  ${EndIf}
   ${If} $0 == ""
     StrCpy $0 0
   ${Else}
