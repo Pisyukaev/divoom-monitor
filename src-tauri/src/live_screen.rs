@@ -522,6 +522,7 @@ mod tests {
                     usage_percent: 75.0,
                 },
             ],
+            cpu_temperature_issue: None,
         }
     }
 
