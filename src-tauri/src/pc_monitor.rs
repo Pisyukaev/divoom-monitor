@@ -236,6 +236,7 @@ mod tests {
         SystemMetrics {
             cpu_usage: 33.5,
             cpu_temperature: Some(56.4),
+            cpu_temperature_issue: None,
             gpu_usage: None,
             gpu_temperature: None,
             memory_total: 32,

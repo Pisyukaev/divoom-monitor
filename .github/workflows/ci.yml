@@ -52,11 +52,15 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
 
-      # tauri.conf.json bundles "sidecar/*" as resources, and tauri-build fails
-      # when the glob matches nothing. The real sidecar isn't needed for tests.
-      - name: Sidecar placeholder
+      # tauri.conf.json bundles "sidecar/*" and "redist/*" as resources, and
+      # tauri-build fails when a glob matches nothing. Both folders are filled by
+      # `pnpm build:sidecar` (the sidecar and the PawnIO setup); tests don't need them.
+      - name: Sidecar and redist placeholders
         shell: bash
-        run: mkdir -p src-tauri/sidecar && echo placeholder > src-tauri/sidecar/placeholder.txt
+        run: |
+          mkdir -p src-tauri/sidecar src-tauri/redist
+          echo placeholder > src-tauri/sidecar/placeholder.txt
+          echo placeholder > src-tauri/redist/placeholder.txt
 
       - name: cargo test
         run: cargo test --manifest-path src-tauri/Cargo.toml
