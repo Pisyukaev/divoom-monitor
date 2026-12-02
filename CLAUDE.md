@@ -23,6 +23,8 @@ cargo check --manifest-path src-tauri/Cargo.toml   # fast Rust check
 
 UI-only work doesn't need Rust: `pnpm dev` serves the frontend at http://localhost:1420, and outside Tauri `src/dev/mockTauri.ts` mocks every `invoke` (fake devices, settings, metrics). The mock is loaded only when `import.meta.env.DEV` and is not part of production builds. When you add a Tauri command, add a case to that mock too.
 
+`@tauri-apps/cli` is pinned to the `tauri` crate's minor version (`~2.10.x` for crate 2.10): an older CLI doesn't patch the bundle type into the exe (`__TAURI_BUNDLE_TYPE variable not found`), which `tauri-plugin-updater` needs. Bump both together.
+
 `pnpm tauri build` always rebuilds the sidecar, so it needs the .NET SDK even if you only changed frontend code. Without the sidecar the app still runs; it falls back to `sysinfo`/WMI/NVML and temperatures may be missing.
 
 Releases: pushing to the `release` branch (or manual dispatch) runs `.github/workflows/release.yml` on `windows-latest`, which creates a **draft** GitHub release via tauri-action, signed with `TAURI_SIGNING_PRIVATE_KEY`. The version must be bumped in three places that are kept in sync: `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`. The in-app updater reads `releases/latest/download/latest.json`.
