@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-PixelHub (repository and executable: `divoom-monitor`) is a Tauri 2 desktop app (Rust backend + Vue 3/TypeScript/Element Plus frontend) for controlling Divoom devices over the local network: device settings, per-screen image/text editing, and a "PC Monitor" mode that streams CPU/GPU/RAM/disk metrics to the device. On Windows, temperatures come from a separate .NET 8 sidecar built on LibreHardwareMonitor. The Times Gate (5 × 128×128 LCDs) is the most fully supported device; most screen-editing code assumes its layout.
+PixelHub (Cargo package and app `identifier`: `divoom-monitor`, kept so app data stays in place; up to 0.1.x also the product and exe name, which the installer migrates in `src-tauri/nsis/hooks.nsh`) is a Tauri 2 desktop app (Rust backend + Vue 3/TypeScript/Element Plus frontend) for controlling Divoom devices over the local network: device settings, per-screen image/text editing, and a "PC Monitor" mode that streams CPU/GPU/RAM/disk metrics to the device. On Windows, temperatures come from a separate .NET 8 sidecar built on LibreHardwareMonitor. The Times Gate (5 × 128×128 LCDs) is the most fully supported device; most screen-editing code assumes its layout.
 
 ## Commands
 
