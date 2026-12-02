@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/screens-ru.png" alt="PixelHub: редактор пяти экранов Times Gate" width="820" />
+  <img src="docs/screenshots/screens-en.png" alt="PixelHub: редактор пяти экранов Times Gate" width="820" />
 </p>
 
 ---
@@ -49,7 +49,7 @@
 - В планах другие игры.
 
 <p align="center">
-  <img src="docs/screenshots/dota2-ru.png" alt="Игровые экраны Dota 2: герой, золото, предметы, KDA, матч" width="820" />
+  <img src="docs/screenshots/dota2-en.png" alt="Игровые экраны Dota 2: герой, золото, предметы, KDA, матч" width="820" />
 </p>
 
 ### PC-монитор
@@ -59,7 +59,7 @@
 - Показывает, когда показатели последний раз дошли до устройства, а если нет температуры CPU — почему.
 
 <p align="center">
-  <img src="docs/screenshots/pc-monitor-ru.png" alt="Страница PC-монитора с нагрузкой CPU, GPU, памяти и дисков" width="820" />
+  <img src="docs/screenshots/pc-monitor-en.png" alt="Страница PC-монитора с нагрузкой CPU, GPU, памяти и дисков" width="820" />
 </p>
 
 ### Сейчас на устройстве
@@ -78,7 +78,7 @@
 - Встроенные обновления.
 
 <p align="center">
-  <img src="docs/screenshots/home-ru.png" alt="Главная страница с найденными устройствами" width="820" />
+  <img src="docs/screenshots/home-en.png" alt="Главная страница с найденными устройствами" width="820" />
 </p>
 
 ## Поддерживаемые устройства
