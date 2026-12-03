@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="app-icon.png" alt="Divoom Monitor" width="128" height="128" />
+  <img src="app-icon.png" alt="PixelHub" width="128" height="128" />
 </p>
 
-<h1 align="center">Divoom Monitor</h1>
+<h1 align="center">PixelHub</h1>
 
 <p align="center">
   Desktop application for managing <a href="https://www.divoom.com/">Divoom</a> devices (Pixoo, Times Gate, etc.) over a local network.<br/>
@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Pisyukaev/divoom-monitor/releases"><img src="https://img.shields.io/github/v/release/Pisyukaev/divoom-monitor?style=flat-square" alt="Release" /></a>
-  <a href="https://github.com/Pisyukaev/divoom-monitor/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Pisyukaev/divoom-monitor?style=flat-square" alt="License" /></a>
+  <a href="https://github.com/Pisyukaev/pixelhub/releases"><img src="https://img.shields.io/github/v/release/Pisyukaev/pixelhub?style=flat-square" alt="Release" /></a>
+  <a href="https://github.com/Pisyukaev/pixelhub/blob/master/LICENSE"><img src="https://img.shields.io/github/license/Pisyukaev/pixelhub?style=flat-square" alt="License" /></a>
 </p>
 
 <p align="center">
@@ -60,14 +60,14 @@ Automatic detection of Divoom devices on the local network via the official Divo
 | Backend | Rust, Tauri 2 |
 | Frontend | Vue 3, TypeScript, Vite |
 | UI | Element Plus |
-| System Metrics | .NET 6 sidecar (LibreHardwareMonitor) |
+| System Metrics | .NET 8 sidecar (LibreHardwareMonitor) |
 | CI/CD | GitHub Actions, Tauri Action |
 
 ---
 
 ## Installation
 
-Download the latest release from the [Releases](https://github.com/Pisyukaev/divoom-monitor/releases) page and run the installer.
+Download the latest release from the [Releases](https://github.com/Pisyukaev/pixelhub/releases) page and run the installer.
 
 The app supports auto-updates — when a new version is available, you will be notified directly in the settings.
 
@@ -80,20 +80,24 @@ The app supports auto-updates — when a new version is available, you will be n
 - [Node.js](https://nodejs.org/) (LTS)
 - [pnpm](https://pnpm.io/)
 - [Rust](https://www.rust-lang.org/tools/install)
-- [.NET 6 SDK](https://dotnet.microsoft.com/download/dotnet/6.0) (for building the sidecar on Windows)
+- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (for building the sidecar on Windows)
 
 ### Steps
 
 ```bash
 # Clone the repository
-git clone https://github.com/Pisyukaev/divoom-monitor.git
-cd divoom-monitor
+git clone https://github.com/Pisyukaev/pixelhub.git
+cd pixelhub
 
 # Install dependencies
 pnpm install
 
 # Build the temperature monitoring sidecar (Windows)
 pnpm build:sidecar
+
+# Optional: register the sidecar as a Windows service (asks for admin once),
+# needed for CPU temperatures in dev mode
+pnpm sidecar:install
 
 # Run in development mode
 pnpm start

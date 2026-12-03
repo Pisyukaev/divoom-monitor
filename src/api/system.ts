@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-import type { LcdInfoResponse, SystemMetrics } from '../types/system';
+import type { LcdInfoResponse, PcMonitorStatus, SystemMetrics } from '../types/system';
 
 export const getSystemMetrics = async (): Promise<SystemMetrics> => {
   return invoke<SystemMetrics>('get_system_metrics');
@@ -24,10 +24,15 @@ export const activatePcMonitor = async (
   });
 };
 
-export const sendPcMetrics = async (
-  ipAddress: string,
-  lcdIndex: number,
-  dispData: string[],
-): Promise<void> => {
-  return invoke('send_pc_metrics', { ipAddress, lcdIndex, dispData });
+/** Starts the device's metrics loop (pc_monitor.rs), or gives it new settings and sends at once. */
+export const startPcMonitor = async (ipAddress: string, lcdIndex: number, disk?: string): Promise<void> => {
+  return invoke('start_pc_monitor', { ipAddress, lcdIndex, disk: disk ?? null });
+};
+
+export const stopPcMonitor = async (ipAddress: string): Promise<void> => {
+  return invoke('stop_pc_monitor', { ipAddress });
+};
+
+export const getPcMonitorStatus = async (): Promise<Record<string, PcMonitorStatus>> => {
+  return invoke<Record<string, PcMonitorStatus>>('get_pc_monitor_status');
 };

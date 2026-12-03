@@ -1,39 +1,37 @@
+import { ref } from 'vue';
+
 import {
-  getSystemMetrics,
-  sendPcMetrics,
   getLcdInfo,
   activatePcMonitor,
+  startPcMonitor,
+  stopPcMonitor,
+  getPcMonitorStatus,
 } from '../api/system';
-import type { SystemMetrics } from '../types/system';
+import { selectedIndependence, type PcMonitorStatus } from '../types/system';
 
 const STORAGE_KEY_PREFIX = 'pc_monitor_';
-const SEND_INTERVAL_MS = 2000;
 const ACTIVATION_MAX_RETRIES = 3;
 const ACTIVATION_RETRY_DELAY_MS = 3000;
 
 export interface PcMonitorSettings {
   lcdIndex: number;
   enabled: boolean;
+  /** Mount point of the disk to show; absent (or gone) = the fullest disk. */
+  disk?: string;
 }
 
-const activeLoops = new Map<string, number>();
+/**
+ * Per device IP: the metrics loop's status (pc_monitor.rs). Refreshed by
+ * `refreshPcMonitorStatus`, which the PC Monitor page calls while shown.
+ */
+export const pcMonitorStatus = ref<Record<string, PcMonitorStatus>>({});
 
-export function buildDispData(m: SystemMetrics): string[] {
-  const cpuUsage = `${Math.round(m.cpu_usage)}%`;
-  const gpuUsage = m.gpu_usage !== null ? `${Math.round(m.gpu_usage)}%` : '0%';
-  const cpuTemp =
-    m.cpu_temperature !== null ? `${Math.round(m.cpu_temperature)} C` : 'N/A';
-  const gpuTemp =
-    m.gpu_temperature !== null ? `${Math.round(m.gpu_temperature)} C` : 'N/A';
-  const ramUsage = `${Math.round(m.memory_total > 0 ? (m.memory_used / m.memory_total) * 100 : 0)}%`;
-
-  let hddUsage = '0%';
-  if (m.disks.length > 0) {
-    const maxPct = Math.max(...m.disks.map((d) => d.usage_percent));
-    hddUsage = `${Math.round(maxPct)}%`;
+export async function refreshPcMonitorStatus(): Promise<void> {
+  try {
+    pcMonitorStatus.value = await getPcMonitorStatus();
+  } catch (err) {
+    console.error('[PC Monitor] Could not read the status:', err);
   }
-
-  return [cpuUsage, gpuUsage, cpuTemp, gpuTemp, ramUsage, hddUsage];
 }
 
 export function savePcMonitorSettings(
@@ -85,35 +83,71 @@ function getAllSavedPcMonitorEntries(): {
   return entries;
 }
 
+/**
+ * Starts pushing metrics to the device from Rust (pc_monitor.rs), with the disk
+ * from the saved settings. If the loop already runs, it takes the new settings
+ * and sends at once at the normal interval, even after failed sends.
+ */
+export async function startPcMonitorLoop(deviceIp: string, lcdIndex: number): Promise<void> {
+  try {
+    await startPcMonitor(deviceIp, lcdIndex, loadPcMonitorSettings(deviceIp)?.disk);
+  } catch (err) {
+    console.error(`[PC Monitor] Could not start the metrics loop for ${deviceIp}:`, err);
+  }
+  await refreshPcMonitorStatus();
+}
+
+export async function stopPcMonitorLoop(deviceIp: string): Promise<void> {
+  try {
+    await stopPcMonitor(deviceIp);
+  } catch (err) {
+    console.error(`[PC Monitor] Could not stop the metrics loop for ${deviceIp}:`, err);
+  }
+  await refreshPcMonitorStatus();
+}
+
+/** Whether the metrics loop runs for the device, as last read from Rust. */
 export function isPcMonitorRunning(deviceIp: string): boolean {
-  return activeLoops.has(deviceIp);
+  return !!pcMonitorStatus.value[deviceIp]?.running;
 }
 
-export function startPcMonitorLoop(deviceIp: string, lcdIndex: number): void {
-  if (activeLoops.has(deviceIp)) {
-    stopPcMonitorLoop(deviceIp);
-  }
+/**
+ * Activation needs the cloud's DeviceId and LcdIndependence (`get_lcd_info`).
+ * The last ones that worked are kept per IP, so PC Monitor also starts while
+ * the cloud is unavailable (moved with the device's other settings, deviceIps.ts).
+ */
+const LCD_DIAL_KEY_PREFIX = 'lcd_independence_';
 
-  async function tick() {
-    try {
-      const metrics = await getSystemMetrics();
-      const dispData = buildDispData(metrics);
-      await sendPcMetrics(deviceIp, lcdIndex, dispData);
-    } catch (err) {
-      console.error(`[PC Monitor] Error sending metrics to ${deviceIp}:`, err);
-    }
-  }
-
-  tick();
-  const handle = window.setInterval(tick, SEND_INTERVAL_MS);
-  activeLoops.set(deviceIp, handle);
+interface LcdDial {
+  device_id: number;
+  lcd_independence: number;
 }
 
-export function stopPcMonitorLoop(deviceIp: string): void {
-  const handle = activeLoops.get(deviceIp);
-  if (handle !== undefined) {
-    window.clearInterval(handle);
-    activeLoops.delete(deviceIp);
+export function rememberLcdDial(ip: string, deviceId: number, lcdIndependence: number): void {
+  const dial: LcdDial = { device_id: deviceId, lcd_independence: lcdIndependence };
+  localStorage.setItem(`${LCD_DIAL_KEY_PREFIX}${ip}`, JSON.stringify(dial));
+}
+
+function loadLcdDial(ip: string): LcdDial | null {
+  try {
+    const dial = JSON.parse(localStorage.getItem(`${LCD_DIAL_KEY_PREFIX}${ip}`) ?? 'null');
+    return typeof dial?.device_id === 'number' && typeof dial?.lcd_independence === 'number' ? dial : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The dial to activate PC Monitor on: from the cloud, else the last one that worked. */
+async function lcdDialFor(ip: string): Promise<LcdDial | null> {
+  try {
+    const info = await getLcdInfo(ip);
+    const independence = selectedIndependence(info);
+    return independence ? { device_id: info.device_id, lcd_independence: independence.lcd_independence } : null;
+  } catch (err) {
+    const saved = loadLcdDial(ip);
+    if (!saved) throw err;
+    console.warn(`[PC Monitor] No dial info from the cloud for ${ip}, using the saved one:`, err);
+    return saved;
   }
 }
 
@@ -126,15 +160,10 @@ async function activateWithRetry(
       console.log(
         `[PC Monitor] Activating PC monitor on ${ip}, screen ${lcdIndex} (attempt ${attempt + 1})`
       );
-      const info = await getLcdInfo(ip);
-      const independence = info.independence_list[0];
-      if (independence) {
-        await activatePcMonitor(
-          ip,
-          info.device_id,
-          independence.lcd_independence,
-          lcdIndex
-        );
+      const dial = await lcdDialFor(ip);
+      if (dial) {
+        await activatePcMonitor(ip, dial.device_id, dial.lcd_independence, lcdIndex);
+        rememberLcdDial(ip, dial.device_id, dial.lcd_independence);
         console.log(
           `[PC Monitor] Activated ClockId 625 on ${ip}, screen ${lcdIndex}`
         );
@@ -173,8 +202,72 @@ export async function startPcMonitorForAllDevices(): Promise<void> {
       console.log(
         `[PC Monitor] Auto-starting metrics send to ${ip}, screen ${settings.lcdIndex}`
       );
-      startPcMonitorLoop(ip, settings.lcdIndex);
+      // A game may have taken the screens over while activating, or the
+      // device may have moved to another IP (useDeviceMoves.ts).
+      if (!isPcMonitorPaused(ip) && loadPcMonitorSettings(ip)?.enabled) {
+        await startPcMonitorLoop(ip, settings.lcdIndex);
+      }
     });
 
   await Promise.allSettled(tasks);
+}
+
+/** Devices whose PC Monitor screen is replaced for now (e.g. by game screens). */
+const pausedIps = new Set<string>();
+
+/** Stops pushing metrics to the device until `resumePcMonitor`. */
+export function pausePcMonitor(deviceIp: string): void {
+  pausedIps.add(deviceIp);
+  void stopPcMonitorLoop(deviceIp);
+}
+
+export function isPcMonitorPaused(deviceIp: string): boolean {
+  return pausedIps.has(deviceIp);
+}
+
+/** Puts the PC Monitor dial back on its screen and restarts the metrics, if enabled. */
+export async function resumePcMonitor(deviceIp: string): Promise<void> {
+  pausedIps.delete(deviceIp);
+  const settings = loadPcMonitorSettings(deviceIp);
+  if (!settings?.enabled) return;
+  if (await activateWithRetry(deviceIp, settings.lcdIndex)) {
+    await startPcMonitorLoop(deviceIp, settings.lcdIndex);
+  }
+}
+
+/**
+ * The device answers again after it didn't (e.g. it lost power). Seen on a
+ * Times Gate: after a power cycle the PC Monitor screen shows another picture
+ * while UpdatePCParaInfo still succeeds, and selecting ClockId 625 again
+ * brings it back. Starting the loop again also ends its longer retry delay,
+ * so metrics come back at once. Does nothing if PC Monitor is off or paused (a game).
+ */
+export async function reactivatePcMonitor(deviceIp: string): Promise<void> {
+  const settings = loadPcMonitorSettings(deviceIp);
+  if (!settings?.enabled || isPcMonitorPaused(deviceIp)) return;
+  if (await activateWithRetry(deviceIp, settings.lcdIndex)) {
+    if (!isPcMonitorPaused(deviceIp) && loadPcMonitorSettings(deviceIp)?.enabled) {
+      await startPcMonitorLoop(deviceIp, settings.lcdIndex);
+    }
+  }
+}
+
+/**
+ * The device moved from `from` to `to` (its settings already did): stops the
+ * loop for the old IP and starts it for the new one, if enabled.
+ */
+export function movePcMonitor(from: string, to: string): void {
+  const wasPaused = pausedIps.delete(from);
+  void stopPcMonitorLoop(from);
+  if (wasPaused) {
+    pausedIps.add(to);
+    return;
+  }
+  const settings = loadPcMonitorSettings(to);
+  if (!settings?.enabled || isPcMonitorRunning(to)) return;
+  void activateWithRetry(to, settings.lcdIndex).then(async (activated) => {
+    if (activated && !isPcMonitorPaused(to) && loadPcMonitorSettings(to)?.enabled) {
+      await startPcMonitorLoop(to, settings.lcdIndex);
+    }
+  });
 }

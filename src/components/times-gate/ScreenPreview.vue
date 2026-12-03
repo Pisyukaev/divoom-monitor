@@ -1,14 +1,22 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import type { CSSProperties } from 'vue';
-import { readFile } from '@tauri-apps/plugin-fs';
-import { CircleCloseFilled } from '@element-plus/icons-vue';
+import { useI18n } from 'vue-i18n';
+import { Close, WarningFilled } from '@element-plus/icons-vue';
 import type { ScreenConfig, TextElement } from '../../types/screen';
+import { SCREEN_SIZE, renderScreen, textBounds, textExtent } from '../../utils/screenRender';
 
 const props = defineProps<{
   config: ScreenConfig;
   scale?: number;
   selectedText?: TextElement | null;
+  /** Read-only thumbnail: no grid, no text handles, no frame. */
+  compact?: boolean;
+  /**
+   * What the device shows now (e.g. a dial from the Divoom app), drawn dimmed
+   * while this screen has nothing of its own; sending the screen replaces it.
+   */
+  devicePicture?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -17,296 +25,215 @@ const emit = defineEmits<{
   'text-delete': [textId: number];
 }>();
 
+const { t } = useI18n();
+
 const previewSize = computed(() => props.scale || 400);
-const actualSize = 128;
-const scaleFactor = computed(() => previewSize.value / actualSize);
+const scaleFactor = computed(() => previewSize.value / SCREEN_SIZE);
+
+// The preview shows the exact picture that is sent to the device
+// (utils/screenRender.ts); text handles are drawn on top of it.
+const rendered = ref<string | null>(null);
+const imageError = ref<string | null>(null);
+const isEmpty = computed(() => !props.config.image && props.config.texts.length === 0);
+
+let renderSeq = 0;
+let renderTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function render() {
+  const seq = ++renderSeq;
+  if (isEmpty.value) {
+    rendered.value = null;
+    imageError.value = null;
+    return;
+  }
+  try {
+    const result = await renderScreen(props.config);
+    if (seq !== renderSeq) return; // a newer render started meanwhile
+    rendered.value = result.dataUrl;
+    imageError.value = result.imageError;
+  } catch (e) {
+    if (seq === renderSeq) imageError.value = String(e);
+  }
+}
+
+watch(
+  () => [props.config.image, props.config.texts],
+  () => {
+    clearTimeout(renderTimer);
+    renderTimer = setTimeout(render, 16); // coalesce drag updates into one frame
+  },
+  { deep: true, immediate: true },
+);
 
 const previewRef = ref<HTMLDivElement | null>(null);
 const draggedTextId = ref<number | null>(null);
 const dragOffset = ref({ x: 0, y: 0 });
-const imageDataUrl = ref<string | null>(null);
 const isDragging = ref(false);
 const mouseDownPosition = ref({ x: 0, y: 0 });
-const clickedTextId = ref<number | null>(null);
-const textWidths = ref<Map<number, number>>(new Map());
+/** Snap guides shown while dragging: the screen's vertical / horizontal center line. */
+const guides = ref({ vertical: false, horizontal: false });
 
-const imageUrl = computed(() => {
-  if (!props.config.image) return null;
-  if (props.config.image.type === 'url') {
-    return props.config.image.source;
-  }
-  return imageDataUrl.value;
-});
-
-async function loadLocalImage(path: string) {
-  try {
-    // readFile returns Uint8Array in Tauri v2
-    const bytes = await readFile(path, {});
-    const blob = new Blob([bytes]);
-    const reader = new FileReader();
-    reader.onload = () => {
-      imageDataUrl.value = reader.result as string;
-    };
-    reader.readAsDataURL(blob);
-  } catch (error) {
-    console.error('Error loading local image:', error);
-    imageDataUrl.value = null;
-  }
-}
-
-watch(
-  () => props.config.image,
-  (newImage) => {
-    if (newImage && newImage.type === 'local') {
-      loadLocalImage(newImage.source);
-    } else if (newImage && newImage.type === 'url') {
-      imageDataUrl.value = null;
-    } else {
-      imageDataUrl.value = null;
-    }
-  },
-  { immediate: true }
-);
+/** Screen pixels within which a dragged text snaps to the screen's center (Alt: no snapping). */
+const SNAP = 3;
+const CENTER = SCREEN_SIZE / 2;
 
 function handleTextMouseDown(e: MouseEvent, text: TextElement) {
-  if (!previewRef.value) {
-    return;
-  }
-
-  // Check if clicking on delete icon
-  const target = e.target as HTMLElement;
-  if (target.closest('.delete-icon')) {
-    return;
-  }
+  if (!previewRef.value || e.button !== 0) return;
+  // Select at once, so a text can be grabbed and dragged in one move.
+  if (props.selectedText?.id !== text.id) emit('text-click', text.id);
 
   mouseDownPosition.value = { x: e.clientX, y: e.clientY };
   isDragging.value = false;
-  clickedTextId.value = text.id;
 
   const rect = previewRef.value.getBoundingClientRect();
-  const textX = text.x * scaleFactor.value;
-  const textY = text.y * scaleFactor.value;
-
   dragOffset.value = {
-    x: e.clientX - rect.left - textX,
-    y: e.clientY - rect.top - textY,
+    x: e.clientX - rect.left - text.x * scaleFactor.value,
+    y: e.clientY - rect.top - text.y * scaleFactor.value,
   };
-
   draggedTextId.value = text.id;
 }
 
 function handleMouseMove(e: MouseEvent) {
-  if (draggedTextId.value === null || !previewRef.value) {
-    return;
-  }
+  if (draggedTextId.value === null || !previewRef.value) return;
 
-  // Check if mouse moved significantly (more than 5px) to consider it dragging
-  const deltaX = Math.abs(e.clientX - mouseDownPosition.value.x);
-  const deltaY = Math.abs(e.clientY - mouseDownPosition.value.y);
-  if (deltaX > 5 || deltaY > 5) {
+  // More than 5px of movement counts as a drag rather than a click.
+  if (Math.abs(e.clientX - mouseDownPosition.value.x) > 5 || Math.abs(e.clientY - mouseDownPosition.value.y) > 5) {
     isDragging.value = true;
   }
+  if (!isDragging.value) return;
 
   const rect = previewRef.value.getBoundingClientRect();
-  const newX = (e.clientX - rect.left - dragOffset.value.x) / scaleFactor.value;
-  const newY = (e.clientY - rect.top - dragOffset.value.y) / scaleFactor.value;
+  const clamp = (v: number) => Math.max(0, Math.min(SCREEN_SIZE - 1, v));
+  let x = clamp((e.clientX - rect.left - dragOffset.value.x) / scaleFactor.value);
+  let y = clamp((e.clientY - rect.top - dragOffset.value.y) / scaleFactor.value);
 
-  // Clamp to screen bounds
-  const clampedX = Math.max(0, Math.min(actualSize - 10, newX));
-  const clampedY = Math.max(0, Math.min(actualSize - 10, newY));
-
-  emit('update:text-position', draggedTextId.value, clampedX, clampedY);
+  const text = props.config.texts.find((t) => t.id === draggedTextId.value);
+  let vertical = false;
+  let horizontal = false;
+  if (text && !e.altKey) {
+    const box = textExtent({ ...text, x, y });
+    const dx = CENTER - (box.x + box.width / 2);
+    const dy = CENTER - (box.y + box.height / 2);
+    if (Math.abs(dx) <= SNAP) { x += dx; vertical = true; }
+    if (Math.abs(dy) <= SNAP) { y += dy; horizontal = true; }
+  }
+  guides.value = { vertical, horizontal };
+  emit('update:text-position', draggedTextId.value, x, y);
 }
 
 function handleMouseUp() {
-  // If it wasn't a drag, emit click event
-  if (!isDragging.value && clickedTextId.value !== null) {
-    emit('text-click', clickedTextId.value);
-  }
-
+  guides.value = { vertical: false, horizontal: false };
   draggedTextId.value = null;
-  clickedTextId.value = null;
   isDragging.value = false;
 }
 
-function handleDeleteText(e: MouseEvent, textId: number) {
-  e.preventDefault();
-  e.stopPropagation();
-  emit('text-delete', textId);
+function boxStyle(x: number, y: number, width: number, height: number): CSSProperties {
+  const s = scaleFactor.value;
+  return { left: `${x * s}px`, top: `${y * s}px`, width: `${width * s}px`, height: `${height * s}px` };
 }
 
+/** A text's box on the preview: the drawn text plus a pixel around it, never past the screen. */
+function handleBox(text: TextElement) {
+  const b = textBounds(text);
+  const x0 = Math.max(b.x - 1, 0);
+  const y0 = Math.max(b.y - 1, 0);
+  const x1 = Math.min(b.x + b.width + 1, SCREEN_SIZE);
+  const y1 = Math.min(b.y + b.height + 1, SCREEN_SIZE);
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
 
+function getTextHandleStyle(text: TextElement): CSSProperties {
+  const b = handleBox(text);
+  return boxStyle(b.x, b.y, b.width, b.height);
+}
 
-function getTextElementStyle(text: TextElement): CSSProperties {
+const DELETE_SIZE = 18;
+
+/** The delete button sits on the selected text's top-right corner, inside the preview. */
+const deleteButtonStyle = computed<CSSProperties | null>(() => {
+  const text = props.selectedText;
+  if (!text || isDragging.value) return null;
+  const b = handleBox(text);
+  const s = scaleFactor.value;
+  const max = previewSize.value - DELETE_SIZE - 2;
+  const clamp = (v: number) => Math.max(2, Math.min(max, v));
   return {
-    left: `${text.x * scaleFactor.value}px`,
-    top: `${text.y * scaleFactor.value}px`,
-    fontSize: `${12 * scaleFactor.value}px`,
-    width: `${text.textWidth * scaleFactor.value}px`,
-    color: text.color || '#ffffff',
-    cursor: 'move',
+    left: `${clamp((b.x + b.width) * s - DELETE_SIZE / 2)}px`,
+    top: `${clamp(b.y * s - DELETE_SIZE / 2)}px`,
+    width: `${DELETE_SIZE}px`,
+    height: `${DELETE_SIZE}px`,
   };
-}
-
-function shouldAnimateText(text: TextElement): boolean {
-  // Only animate if alignment is Scroll (0) AND text doesn't fit in the container
-  if (text.alignment !== 0) return false;
-
-  // Check if text width exceeds container width
-  const containerWidth = text.textWidth * scaleFactor.value;
-  const measuredWidth = textWidths.value.get(text.id);
-  const fontSize = 12 * scaleFactor.value;
-  const estimatedTextWidth = measuredWidth || (text.content.length * fontSize * 0.6);
-
-  return estimatedTextWidth > containerWidth;
-}
-
-function needsTextDuplication(text: TextElement): boolean {
-  // Only duplicate if alignment is Scroll (0) AND text doesn't fit in the container
-  return shouldAnimateText(text);
-}
-
-function getTextContentStyle(text: TextElement): CSSProperties {
-  const needsDuplication = needsTextDuplication(text);
-
-  if (!needsDuplication) {
-    return {
-      display: 'inline-block',
-      whiteSpace: 'nowrap',
-    };
-  }
-
-  // Try to use measured width if available, otherwise estimate
-  const measuredWidth = textWidths.value.get(text.id);
-  const fontSize = 12 * scaleFactor.value;
-  const textWidth = measuredWidth || (text.content.length * fontSize * 0.6);
-
-  // Speed: 50px per second for smooth scrolling
-  const duration = Math.max(3, textWidth / 50);
-
-  return {
-    display: 'inline-block',
-    whiteSpace: 'nowrap',
-    animation: `scroll-text ${duration}s linear infinite`,
-  };
-}
-
-function measureAllTextWidths() {
-  nextTick(() => {
-    if (!previewRef.value) return;
-
-    props.config.texts.forEach((text) => {
-      // Measure width for all texts with Scroll alignment (0) to determine if they need animation
-      if (text.alignment !== 0 || textWidths.value.has(text.id)) return;
-
-      const textElement = previewRef.value?.querySelector(`[data-text-id="${text.id}"]`) as HTMLElement;
-
-      // Create a temporary element to measure the width of one text instance
-      const tempEl = document.createElement('span');
-      tempEl.style.visibility = 'hidden';
-      tempEl.style.position = 'absolute';
-      tempEl.style.whiteSpace = 'nowrap';
-      tempEl.style.fontSize = `${12 * scaleFactor.value}px`;
-      if (textElement) {
-        tempEl.style.fontFamily = getComputedStyle(textElement).fontFamily;
-      }
-      tempEl.textContent = text.content;
-      document.body.appendChild(tempEl);
-
-      const width = tempEl.offsetWidth;
-      textWidths.value.set(text.id, width);
-      document.body.removeChild(tempEl);
-    });
-  });
-}
-
-watch(
-  () => props.config.texts,
-  () => {
-    // Clear widths when texts change and remeasure
-    textWidths.value.clear();
-    // Measure after a short delay to ensure DOM is updated
-    setTimeout(() => {
-      measureAllTextWidths();
-    }, 100);
-  },
-  { deep: true }
-);
-
-watch(
-  () => scaleFactor.value,
-  () => {
-    // Remeasure when scale changes
-    textWidths.value.clear();
-    setTimeout(() => {
-      measureAllTextWidths();
-    }, 100);
-  }
-);
+});
 
 onMounted(() => {
-  measureAllTextWidths();
   window.addEventListener('mousemove', handleMouseMove);
   window.addEventListener('mouseup', handleMouseUp);
 });
 
 onUnmounted(() => {
+  clearTimeout(renderTimer);
   window.removeEventListener('mousemove', handleMouseMove);
   window.removeEventListener('mouseup', handleMouseUp);
 });
 </script>
 
 <template>
-  <div ref="previewRef" class="screen-preview" :style="{
+  <div ref="previewRef" class="screen-preview" :class="{ compact }" :style="{
     width: `${previewSize}px`,
     height: `${previewSize}px`,
   }">
     <div class="preview-background" @click="emit('text-click', null)">
-      <div class="grid-overlay"></div>
-      <img v-if="imageUrl" :src="imageUrl" alt="Screen preview" class="preview-image" />
+      <img v-if="rendered" :src="rendered" alt="Screen preview" class="preview-image" draggable="false" />
+      <img v-else-if="devicePicture" :src="devicePicture" alt="" class="preview-image device-picture"
+        draggable="false" />
       <div v-else class="empty-background">
-        <span>128×128</span>
+        <span v-if="!compact">128 × 128</span>
       </div>
+      <div v-if="!compact" class="grid-overlay"></div>
     </div>
 
-    <div v-for="text in config.texts" :key="text.id" class="text-element" :class="{
-      'text-element-selected': props.selectedText?.id === text.id,
-      'text-element-scrolling': shouldAnimateText(text)
-    }" :style="getTextElementStyle(text)" @mousedown="handleTextMouseDown($event, text)">
-      <el-icon class="delete-icon" @click="handleDeleteText($event, text.id)" size="24">
-        <CircleCloseFilled />
-      </el-icon>
-      <div class="text-wrapper"
-        :style="{ width: `${text.textWidth * scaleFactor}px`, overflow: 'hidden', position: 'relative' }">
-        <span :data-text-id="text.id" class="text-content" :class="{ 'text-scrolling': needsTextDuplication(text) }"
-          :style="getTextContentStyle(text)">
-          <template v-if="needsTextDuplication(text)">
-            {{ text.content }}<span class="text-separator"> </span>{{ text.content }}
-          </template>
-          <template v-else>
-            {{ text.content }}
-          </template>
-        </span>
-      </div>
+    <div v-if="imageError && !compact" class="image-error">
+      <el-icon><WarningFilled /></el-icon>
+      <span>{{ t('screenEditor.imageLoadError', { error: imageError }) }}</span>
     </div>
+
+    <template v-if="!compact">
+      <div v-if="guides.vertical" class="guide guide-vertical" />
+      <div v-if="guides.horizontal" class="guide guide-horizontal" />
+      <div v-for="text in config.texts" :key="text.id" class="text-handle"
+        :class="{ 'text-handle-selected': props.selectedText?.id === text.id, 'is-dragging': draggedTextId === text.id && isDragging }"
+        :style="getTextHandleStyle(text)" @mousedown.prevent="handleTextMouseDown($event, text)" />
+      <button v-if="deleteButtonStyle && selectedText" class="delete-button" :style="deleteButtonStyle"
+        :title="t('textElement.delete')" :aria-label="t('textElement.delete')" @mousedown.stop.prevent
+        @click.stop="emit('text-delete', selectedText.id)">
+        <el-icon><Close /></el-icon>
+      </button>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .screen-preview {
   position: relative;
-  border: 2px solid var(--el-border-color);
-  border-radius: 8px;
-  background-color: var(--el-bg-color-page);
+  border-radius: 14px;
+  background-color: #000;
   overflow: hidden;
   user-select: none;
+  box-shadow: 0 0 0 6px var(--app-screen-bezel), 0 12px 32px rgba(0, 0, 0, 0.25);
+}
+
+.screen-preview.compact {
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 .preview-background {
   position: absolute;
   width: 100%;
   height: 100%;
-  background-color: #000;
+  background-color: #111216;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1.3px);
+  background-size: 8px 8px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -314,10 +241,8 @@ onUnmounted(() => {
 
 .grid-overlay {
   position: absolute;
-  width: 100%;
-  height: 100%;
-  background-image: linear-gradient(rgba(255, 255, 255, 0.1) 1px,
-      transparent 1px),
+  inset: 0;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.1) 1px, transparent 1px),
     linear-gradient(90deg, rgba(255, 255, 255, 0.1) 1px, transparent 1px);
   background-size: 32px 32px;
   pointer-events: none;
@@ -325,99 +250,104 @@ onUnmounted(() => {
 }
 
 .preview-image {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  position: relative;
-  z-index: 1;
+  /* Show the 128 × 128 picture as the LCD will: sharp pixels, no blur. */
+  image-rendering: pixelated;
+}
+
+.device-picture {
+  opacity: 0.45;
+}
+
+.compact .device-picture {
+  opacity: 0.6;
 }
 
 .empty-background {
   color: rgba(255, 255, 255, 0.5);
   font-size: 14px;
-  z-index: 1;
   position: relative;
 }
 
-.text-element {
+.image-error {
   position: absolute;
-  padding: 2px 4px;
-  background-color: rgba(0, 0, 0, 0.5);
-  border-radius: 2px;
-  white-space: nowrap;
-  z-index: 10;
-  pointer-events: auto;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.75);
+  color: var(--el-color-danger);
+  font-size: 12px;
+  z-index: 20;
+}
+
+/* Outlines are drawn inside the boxes (negative offset), so nothing reaches past the screen. */
+.text-handle {
+  position: absolute;
+  z-index: 10;
   cursor: move;
 }
 
-.text-wrapper {
-  flex: 1;
-  overflow: hidden;
-  position: relative;
-  min-width: 0;
-  pointer-events: none;
+.text-handle:hover {
+  outline: 1px solid rgba(255, 255, 255, 0.45);
+  outline-offset: -1px;
 }
 
-.text-content {
-  display: inline-block;
-  white-space: nowrap;
-  min-width: max-content;
-  position: relative;
+/* Like a selection in an image editor: a dashed line that shows on light and dark pictures. */
+.text-handle-selected,
+.text-handle-selected:hover {
+  outline: 1px dashed #fff;
+  outline-offset: -1px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.7);
 }
 
-.text-scrolling {
-  will-change: transform;
-}
-
-.text-separator {
-  display: inline-block;
-  width: 0.5ch;
-}
-
-.text-element-scrolling .text-content {
-  will-change: transform;
-}
-
-.delete-icon {
+.guide {
   position: absolute;
+  z-index: 9;
+  pointer-events: none;
+  background: #ff3dbb;
+}
+
+.guide-vertical {
   top: 0;
+  bottom: 0;
+  left: calc(50% - 0.5px);
+  width: 1px;
+}
+
+.guide-horizontal {
+  left: 0;
   right: 0;
-  transform: translate(50%, -50%);
+  top: calc(50% - 0.5px);
+  height: 1px;
+}
+
+.delete-button {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #f56c6c;
+  color: #fff;
+  font-size: 11px;
   cursor: pointer;
-  color: #ff4d4f;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  transition: transform 0.1s, background-color 0.1s;
 }
 
-.delete-icon:hover {
-  opacity: 1;
-}
-
-.text-element:hover {
-  background-color: rgba(0, 0, 0, 0.7);
-  outline: 1px dashed var(--el-color-primary);
-}
-
-.text-element:hover .delete-icon {
-  opacity: 1;
-}
-
-.text-element-selected {
-  outline: 2px solid var(--el-color-primary) !important;
-  background-color: rgba(0, 0, 0, 0.8) !important;
-}
-
-/* Animation for scrolling text - must be outside scoped to work properly */
-</style>
-
-<style>
-@keyframes scroll-text {
-  0% {
-    transform: translateX(0);
-  }
-
-  100% {
-    transform: translateX(calc(-50% - 0.5ch));
-  }
+.delete-button:hover {
+  background: #e04848;
+  transform: scale(1.12);
 }
 </style>

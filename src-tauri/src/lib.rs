@@ -1,14 +1,20 @@
 mod app_settings;
 mod device_commands;
+mod dial_preview;
 mod divoom_api;
+mod divoom_protocol;
+mod dota2;
+mod image_store;
 mod draw_commands;
+mod live_screen;
 mod models;
+mod pc_monitor;
+mod screen_state;
 mod system_metrics;
+mod tray;
 
 use std::sync::atomic::Ordering;
 use tauri::Manager;
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
 #[cfg(debug_assertions)]
 fn setup_devtools(app: &tauri::App) {
@@ -37,48 +43,9 @@ pub fn run() {
             }
 
             system_metrics::setup_sidecar_service();
+            tauri::async_runtime::spawn(dota2::start_gsi_server());
 
-            let show_item = MenuItemBuilder::with_id("show", "Показать").build(app)?;
-            let quit_item = MenuItemBuilder::with_id("quit", "Выход").build(app)?;
-            let tray_menu = MenuBuilder::new(app)
-                .items(&[&show_item, &quit_item])
-                .build()?;
-
-            let _tray = TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("Divoom Monitor")
-                .menu(&tray_menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.unminimize();
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
-                    "quit" => {
-                        system_metrics::stop_sidecar_service();
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        let app = tray.app_handle();
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.unminimize();
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
-                })
-                .build(app)?;
+            tray::setup(app)?;
 
             if let Some(window) = app.get_webview_window("main") {
                 let window_clone = window.clone();
@@ -121,15 +88,34 @@ pub fn run() {
             device_commands::set_mirror_mode,
             device_commands::set_24_hours_mode,
             device_commands::reboot_device,
+            device_commands::set_ambient_light,
+            device_commands::set_local_token,
+            device_commands::check_device,
             draw_commands::upload_image_from_url,
             draw_commands::upload_image_from_file,
-            draw_commands::set_screen_text,
+            draw_commands::upload_image_data,
+            draw_commands::fetch_image_base64,
             draw_commands::get_lcd_info,
             draw_commands::activate_pc_monitor,
             draw_commands::send_pc_metrics,
+            draw_commands::select_lcd_clock,
+            image_store::store_screen_image,
+            image_store::read_stored_image,
+            image_store::prune_stored_images,
+            live_screen::send_live_screen,
+            live_screen::get_live_screen_idle,
+            screen_state::get_device_screens,
+            dial_preview::get_dial_previews,
+            dota2::get_dota2_status,
+            dota2::get_dota2_setup,
+            dota2::install_dota2_gsi_config,
             system_metrics::get_system_metrics,
+            pc_monitor::start_pc_monitor,
+            pc_monitor::stop_pc_monitor,
+            pc_monitor::get_pc_monitor_status,
             app_settings::set_close_to_tray,
             app_settings::get_close_to_tray,
+            tray::set_tray_labels,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

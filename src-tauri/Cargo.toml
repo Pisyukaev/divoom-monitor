@@ -1,6 +1,6 @@
 [package]
 name = "divoom-monitor"
-version = "0.1.1"
+version = "1.0.0"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -33,6 +33,12 @@ image = "0.24"
 base64 = "0.22"
 sysinfo = "0.30"
 dotenvy = "0.15"
+aes = "0.8"
+cbc = "0.1"
+lzokay-native = "0.2.1"
+
+[dev-dependencies]
+wiremock = "0.6"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 wmi = "0.13"

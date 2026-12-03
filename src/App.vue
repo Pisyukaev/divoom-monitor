@@ -1,75 +1,65 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { onMounted, watch } from 'vue';
 import { RouterView } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import AppSidebar from './components/layout/AppSidebar.vue';
+import AddDeviceDialog from './components/layout/AddDeviceDialog.vue';
+import { setTrayLabels } from './api/common';
 import { sendConfigsToAllDevices } from './composables/useAutoSendConfig';
 import { startPcMonitorForAllDevices } from './composables/usePcMonitorSend';
+import { startDota2Watcher } from './composables/useDota2';
+import { startDeviceStatusWatch } from './composables/useDeviceStatus';
+import { syncLocalTokens } from './utils/localToken';
+import { prepareScreenImages } from './utils/screenImages';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
-onMounted(() => {
+// The tray menu is built in Rust with the fallback (Russian) labels.
+watch(locale, () => setTrayLabels(t('tray.show'), t('tray.quit')), { immediate: true });
+
+onMounted(async () => {
+  // Copies pictures that older configs keep as file paths; removes unused copies.
+  prepareScreenImages();
+  // Tokens must reach the backend before the first device requests.
+  await syncLocalTokens();
   startPcMonitorForAllDevices();
   sendConfigsToAllDevices();
+  startDota2Watcher();
+  startDeviceStatusWatch();
 });
 </script>
 
 <template>
-  <div class="app-container">
-    <RouterView v-slot="{ Component, route: currentRoute }">
-      <component :is="Component" v-if="Component" :key="currentRoute.path" />
-      <div v-else class="no-route">
-        <p>{{ t('app.routeNotFound', { path: currentRoute.path }) }}</p>
-      </div>
-    </RouterView>
+  <div class="shell">
+    <AppSidebar />
+    <AddDeviceDialog />
+    <main class="shell-main">
+      <RouterView v-slot="{ Component, route: currentRoute }">
+        <component :is="Component" v-if="Component" />
+        <div v-else class="no-route">
+          <p>{{ t('app.routeNotFound', { path: currentRoute.path }) }}</p>
+        </div>
+      </RouterView>
+    </main>
   </div>
 </template>
 
-<style>
-:root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  padding: 0;
-}
-
-#app {
-  width: 100%;
-  min-height: 100vh;
-}
-</style>
-
 <style scoped>
-.app-container {
-  min-height: 100vh;
-  background-color: var(--el-bg-color-page);
+.shell {
   display: flex;
-  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--el-bg-color-page);
 }
 
-.app-container> :deep(div) {
+.shell-main {
   flex: 1;
-  display: flex;
-  flex-direction: column;
+  min-width: 0;
+  overflow-y: auto;
 }
 
 .no-route {
   padding: 40px;
   text-align: center;
-  color: var(--el-text-color-primary);
 }
 </style>

@@ -1,159 +1,196 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { TEXT_ALIGNMENT_OPTIONS, FONT_OPTIONS } from '../../constants';
+import { Odometer } from '@element-plus/icons-vue';
+import type { InputInstance } from 'element-plus';
+import {
+  TEXT_ALIGNMENT_OPTIONS,
+  FONT_OPTIONS,
+  DEVICE_FONTS,
+  LIVE_VALUES,
+  MIN_TEXT_SIZE,
+  MAX_TEXT_SIZE,
+} from '../../constants';
+import {
+  SCREEN_SIZE,
+  deviceFont,
+  isLiveText,
+  realignText,
+  textAlignment,
+  textFont,
+  textSize,
+} from '../../utils/screenRender';
 import type { TextElement as TextElementType } from '../../types/screen';
 
+/** Settings of one text on a screen; every change is applied at once. */
 const { t } = useI18n();
 
 const props = defineProps<{
-  text: TextElementType | null;
-  textIds: number[];
+  text: TextElementType;
+  /** Focus the text field and select its content when shown (a text just added). */
+  autofocus?: boolean;
 }>();
 
 const emit = defineEmits<{
-  (e: 'update:text', text: TextElementType): void;
-  (e: 'submit:text', text: TextElementType): void;
-  (e: 'add:text', text: TextElementType): void;
+  'update:text': [text: TextElementType];
 }>();
 
-const newText = ref<TextElementType>({
-  id: 0,
-  content: '',
-  x: 0,
-  y: 0,
-  font: 0,
-  color: '#FFFFFF',
-  alignment: 0,
-  textWidth: 64,
-});
+/** Values shown in the form; older configs' font/alignment/size are shown as they are drawn. */
+const current = computed<TextElementType>(() => ({
+  ...props.text,
+  font: textFont(props.text.font),
+  fontSize: textSize(props.text),
+  alignment: textAlignment(props.text.alignment),
+  deviceFont: deviceFont(props.text.deviceFont),
+}));
 
-const isEditing = computed(() => props.text !== null);
+/** Drawn and updated by the device itself (see utils/screenRender.ts). */
+const isLive = computed(() => isLiveText(current.value));
 
-const currentText = computed(() => {
-  return props.text ?? newText.value;
-});
-
-const availableTextIds = computed(() => [...props.textIds]);
-
-function handleChangeTextProp<T extends keyof TextElementType,
-  V extends TextElementType[T] | undefined | null>(prop: T, content: V) {
-  if (content === undefined || content === null) {
-    return;
-  }
-
-  if (isEditing.value) {
-    emit('update:text', { ...currentText.value, [prop]: content });
-  } else {
-    newText.value = { ...newText.value, [prop]: content };
-  }
+function placeholderOf(key: string): string {
+  return `{${key}}`;
 }
 
-function handleSubmitText() {
-  if (isEditing.value) {
-    emit('submit:text', currentText.value);
-  } else {
-    const nextId = availableTextIds.value[0];
-    if (nextId === undefined) return;
-    emit('add:text', { ...currentText.value, id: nextId });
-  }
+function insertValue(key: string) {
+  change('content', current.value.content + placeholderOf(key));
 }
 
+/** A new alignment keeps the text where it is; only how it grows changes. */
+function changeAlignment(alignment: number) {
+  emit('update:text', realignText(current.value, alignment));
+}
 
+function change<K extends keyof TextElementType>(key: K, value: TextElementType[K] | null | undefined) {
+  if (value === null || value === undefined) return;
+  emit('update:text', { ...current.value, [key]: value });
+}
+
+const input = ref<InputInstance | null>(null);
+
+onMounted(() => {
+  if (!props.autofocus) return;
+  input.value?.focus();
+  input.value?.select();
+});
 </script>
+
 <template>
-  <el-card shadow="hover" style="margin-top: 20px">
-    <template #header>
-      <span>{{ t('textElement.editText') }}</span>
-    </template>
-    <div class="control-section">
-      <label class="label">{{ t('textElement.text') }}</label>
-      <div class="text-container">
-        <el-input v-model="currentText.content" :placeholder="t('textElement.textContent')"
-          @input="(content) => handleChangeTextProp('content', content)" />
-
-        <el-color-picker v-model="currentText.color" @change="(color) => handleChangeTextProp('color', color)" />
-      </div>
-      <label class="label">{{ t('textElement.fontType') }}</label>
-      <el-select-v2 :options="FONT_OPTIONS" v-model="currentText.font" class="font-selector"
-        @change="(font) => handleChangeTextProp('font', font)" />
-
-      <el-radio-group v-model="currentText.alignment" class="radio-group" size="small"
-        @change="(alignment) => handleChangeTextProp('alignment', alignment as number)">
-        <el-radio-button v-for="option in TEXT_ALIGNMENT_OPTIONS" :key="option.value" :value="option.value">
-          {{ option.label }}
-        </el-radio-button>
-      </el-radio-group>
-
-      <label class="label">{{ t('textElement.textWidth') }}</label>
-      <el-input-number v-model="currentText.textWidth" :min="16" :max="64" class="input-number"
-        @change="(textWidth) => handleChangeTextProp('textWidth', textWidth)" />
-
-      <div class="input-number-container">
-        <label class="label">
-          {{ t('textElement.positionX') }}
-        </label>
-        <el-input-number v-model="currentText.x" :min="0" :max="128" class="input-number"
-          @change="(x) => handleChangeTextProp('x', x)" />
-        <label class="label">
-          {{ t('textElement.positionY') }}
-        </label>
-        <el-input-number v-model="currentText.y" :min="0" :max="128" class="input-number"
-          @change="(y) => handleChangeTextProp('y', y)" />
-      </div>
-
-      <el-button type="success" @click="handleSubmitText" :disabled="!isEditing && availableTextIds.length === 0"
-        class="button">
-        {{ !isEditing ? t('textElement.addText') : t('textElement.sendToDevice') }}
-      </el-button>
+  <div class="text-editor">
+    <div class="row">
+      <el-input ref="input" :model-value="current.content" :placeholder="t('textElement.textContent')" maxlength="511"
+        @update:model-value="(v: string) => change('content', v)" />
+      <el-color-picker :model-value="current.color" @update:model-value="(v) => change('color', v?.toUpperCase())" />
+      <el-dropdown trigger="click" @command="insertValue">
+        <el-button :icon="Odometer">{{ t('textElement.insertValue') }}</el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item v-for="value in LIVE_VALUES" :key="value.key" :command="value.key">
+              <span>{{ t(`liveValue.${value.labelKey}`) }}</span>
+              <code class="placeholder">{{ placeholderOf(value.key) }}</code>
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
     </div>
-  </el-card>
-</template>
-<style scoped>
-.text-container {
-  display: flex;
-  flex-wrap: nowrap;
-  margin-bottom: 10px;
-}
 
-.control-section {
+    <div class="grid">
+      <label v-if="isLive" class="field wide">
+        <span class="app-muted label">{{ t('textElement.deviceFont') }}</span>
+        <el-select :model-value="current.deviceFont" @update:model-value="(v: number) => change('deviceFont', v)">
+          <el-option v-for="font in DEVICE_FONTS" :key="font.value" :value="font.value"
+            :label="font.noteKey ? `${font.value} — ${t(`textElement.${font.noteKey}`)}` : String(font.value)" />
+        </el-select>
+      </label>
+      <template v-else>
+        <label class="field">
+          <span class="app-muted label">{{ t('textElement.font') }}</span>
+          <el-select :model-value="current.font" @update:model-value="(v: number) => change('font', v)">
+            <el-option v-for="font in FONT_OPTIONS" :key="font.value" :label="font.label" :value="font.value"
+              :style="{ fontFamily: font.family }" />
+          </el-select>
+        </label>
+        <label class="field">
+          <span class="app-muted label">{{ t('textElement.fontSize') }}</span>
+          <el-input-number :model-value="current.fontSize" :min="MIN_TEXT_SIZE" :max="MAX_TEXT_SIZE"
+            controls-position="right" @update:model-value="(v) => change('fontSize', v)" />
+        </label>
+      </template>
+      <label class="field">
+        <span class="app-muted label">{{ t('textElement.positionX') }}</span>
+        <el-input-number :model-value="current.x" :min="0" :max="SCREEN_SIZE - 1" controls-position="right"
+          @update:model-value="(v) => change('x', v)" />
+      </label>
+      <label class="field">
+        <span class="app-muted label">{{ t('textElement.positionY') }}</span>
+        <el-input-number :model-value="current.y" :min="0" :max="SCREEN_SIZE - 1" controls-position="right"
+          @update:model-value="(v) => change('y', v)" />
+      </label>
+      <!-- The device draws live values from the left only. -->
+      <label v-if="!isLive" class="field wide">
+        <span class="app-muted label">{{ t('textElement.alignment') }}</span>
+        <el-segmented :model-value="current.alignment" :options="TEXT_ALIGNMENT_OPTIONS.map((o) => ({
+          label: t(`textElement.${o.labelKey}`), value: o.value,
+        }))" @change="changeAlignment" />
+      </label>
+    </div>
+
+    <p class="app-muted note">{{ isLive ? t('textElement.liveNote') : t('textElement.drawNote') }}</p>
+  </div>
+</template>
+
+<style scoped>
+.text-editor {
   display: flex;
   flex-direction: column;
+  gap: 12px;
 }
 
-.font-selector {
-  margin-bottom: 10px;
-}
-
-.input-number {
-  width: 100%;
-  margin-bottom: 10px;
-}
-
-.color-picker {
-  margin-bottom: 10px;
-}
-
-.radio-group {
+.row {
   display: flex;
-  flex-direction: row;
-  justify-content: center;
+  gap: 8px;
   align-items: center;
-  flex-wrap: nowrap;
-  margin-bottom: 10px;
 }
 
-.button {
-  margin-top: 10px;
+.row :deep(.el-color-picker),
+.row :deep(.el-dropdown) {
+  flex-shrink: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.field.wide {
+  grid-column: 1 / -1;
+}
+
+.field :deep(.el-input-number),
+.field :deep(.el-select),
+.field :deep(.el-segmented) {
+  width: 100%;
 }
 
 .label {
-  font-size: small;
-  color: var(--el-text-color-secondary);
+  font-size: 12px;
 }
 
-.input-number-container {
-  display: flex;
-  flex-direction: column;
+.placeholder {
+  margin-left: 12px;
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+.note {
+  margin: 0;
+  font-size: 12px;
 }
 </style>

@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="app-icon.png" alt="Divoom Monitor" width="128" height="128" />
+  <img src="app-icon.png" alt="PixelHub" width="128" height="128" />
 </p>
 
-<h1 align="center">Divoom Monitor</h1>
+<h1 align="center">PixelHub</h1>
 
 <p align="center">
   Desktop-приложение для управления устройствами <a href="https://www.divoom.com/">Divoom</a> (Pixoo, Times Gate и др.) по локальной сети.<br/>
@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Pisyukaev/divoom-monitor/releases"><img src="https://img.shields.io/github/v/release/Pisyukaev/divoom-monitor?style=flat-square" alt="Релиз" /></a>
-  <a href="https://github.com/Pisyukaev/divoom-monitor/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Pisyukaev/divoom-monitor?style=flat-square" alt="Лицензия" /></a>
+  <a href="https://github.com/Pisyukaev/pixelhub/releases"><img src="https://img.shields.io/github/v/release/Pisyukaev/pixelhub?style=flat-square" alt="Релиз" /></a>
+  <a href="https://github.com/Pisyukaev/pixelhub/blob/master/LICENSE"><img src="https://img.shields.io/github/license/Pisyukaev/pixelhub?style=flat-square" alt="Лицензия" /></a>
 </p>
 
 <p align="center">
@@ -60,14 +60,14 @@
 | Backend | Rust, Tauri 2 |
 | Frontend | Vue 3, TypeScript, Vite |
 | UI | Element Plus |
-| Системные метрики | .NET 6 sidecar (LibreHardwareMonitor) |
+| Системные метрики | .NET 8 sidecar (LibreHardwareMonitor) |
 | CI/CD | GitHub Actions, Tauri Action |
 
 ---
 
 ## Установка
 
-Скачайте последний релиз со страницы [Releases](https://github.com/Pisyukaev/divoom-monitor/releases) и запустите установщик.
+Скачайте последний релиз со страницы [Releases](https://github.com/Pisyukaev/pixelhub/releases) и запустите установщик.
 
 Приложение поддерживает автообновление — при выходе новой версии вы получите уведомление прямо в настройках.
 
@@ -80,20 +80,24 @@
 - [Node.js](https://nodejs.org/) (LTS)
 - [pnpm](https://pnpm.io/)
 - [Rust](https://www.rust-lang.org/tools/install)
-- [.NET 6 SDK](https://dotnet.microsoft.com/download/dotnet/6.0) (для сборки sidecar на Windows)
+- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (для сборки sidecar на Windows)
 
 ### Шаги
 
 ```bash
 # Клонировать репозиторий
-git clone https://github.com/Pisyukaev/divoom-monitor.git
-cd divoom-monitor
+git clone https://github.com/Pisyukaev/pixelhub.git
+cd pixelhub
 
 # Установить зависимости
 pnpm install
 
 # Собрать sidecar для мониторинга температур (Windows)
 pnpm build:sidecar
+
+# Необязательно: зарегистрировать sidecar как службу Windows (один раз попросит права
+# администратора), нужно для температуры CPU в режиме разработки
+pnpm sidecar:install
 
 # Запустить в режиме разработки
 pnpm start
