@@ -27,7 +27,7 @@ UI-only work doesn't need Rust: `pnpm dev` serves the frontend at http://localho
 
 `pnpm tauri build` always rebuilds the sidecar, so it needs the .NET SDK even if you only changed frontend code. Without the sidecar the app still runs; it falls back to `sysinfo`/WMI/NVML and temperatures may be missing.
 
-Releases: pushing to the `release` branch (or manual dispatch) runs `.github/workflows/release.yml` on `windows-latest`, which creates a **draft** GitHub release via tauri-action, signed with `TAURI_SIGNING_PRIVATE_KEY`. The version must be bumped in three places that are kept in sync: `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`. The in-app updater reads `releases/latest/download/latest.json`.
+Releases: pushing to the `release` branch (or manual dispatch) runs `.github/workflows/release.yml` on `windows-latest`, which creates a **draft** GitHub release via tauri-action, signed with `TAURI_SIGNING_PRIVATE_KEY`. The version must be bumped in three places that are kept in sync: `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`. The in-app updater reads `releases/latest/download/latest.json`. Only the NSIS installer is built (`bundle.targets: ["nsis"]`): an MSI would skip `hooks.nsh` (no PawnIO, service, firewall rule or 0.1.x migration), and `tauri-action` points the generic `windows-x86_64` key of `latest.json` at the MSI when there is one, which is the key 0.1.1 uses (its exe has no bundle type).
 
 ## Architecture
 
