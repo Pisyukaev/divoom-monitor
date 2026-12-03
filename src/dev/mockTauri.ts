@@ -448,7 +448,7 @@ export function installTauriMock() {
         closeToTray = Boolean(args.enabled);
         return null;
       case 'plugin:app|version':
-        return '0.1.1-dev';
+        return '1.0.0-dev';
       case 'plugin:autostart|is_enabled':
         return autostart;
       case 'plugin:autostart|enable':
