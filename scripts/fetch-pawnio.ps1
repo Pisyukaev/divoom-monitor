@@ -11,8 +11,22 @@ $Url = "https://github.com/namazso/PawnIO.Setup/releases/download/$Version/PawnI
 $RedistDir = Join-Path $PSScriptRoot '..\src-tauri\redist'
 $Target = Join-Path $RedistDir 'PawnIO_setup.exe'
 
+# Not Get-FileHash: in Windows PowerShell 5.1 it is a script function of the Utility
+# module, which fails to load when this runs from pwsh 7 (as in GitHub Actions),
+# because 5.1 inherits pwsh's PSModulePath.
+function Get-Sha256($Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead((Resolve-Path $Path).Path)
+    try {
+        ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToUpperInvariant()
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+}
+
 function Test-Hash($Path) {
-    (Get-FileHash -Algorithm SHA256 -Path $Path).Hash -eq $Sha256.ToUpperInvariant()
+    (Get-Sha256 $Path) -eq $Sha256.ToUpperInvariant()
 }
 
 if ((Test-Path $Target) -and (Test-Hash $Target)) {
@@ -27,7 +41,7 @@ Write-Host "Downloading PawnIO $Version from $Url"
 Invoke-WebRequest -Uri $Url -OutFile $Tmp -UseBasicParsing
 
 if (-not (Test-Hash $Tmp)) {
-    $actual = (Get-FileHash -Algorithm SHA256 -Path $Tmp).Hash
+    $actual = Get-Sha256 $Tmp
     Remove-Item $Tmp -Force
     throw "PawnIO_setup.exe hash mismatch. Expected $Sha256, got $actual"
 }
