@@ -114,7 +114,7 @@ Own a Pixoo or another Divoom device? [Open an issue](https://github.com/Pisyuka
 - **[PawnIO](https://github.com/namazso/PawnIO.Setup) driver**, which LibreHardwareMonitor needs to read the CPU temperature. If PawnIO is already installed (FanControl and other tools use it too), it is left as it is.
 - **Windows Firewall rule** for PixelHub: the device downloads live values and game screens from the app over your local network.
 
-Uninstalling removes the service and the firewall rule. PawnIO can be shared with other apps, so the uninstaller offers to remove it only if PixelHub's installer was the one that installed it; otherwise it stays, and you can remove it under Windows → Apps.
+Uninstalling removes the service and the firewall rule. PawnIO can be shared with other apps, so the uninstaller offers to remove it only if PixelHub's installer was the one that installed it, and keeps it unless you answer Yes (a silent uninstall keeps it). You can always remove it under Windows → Apps.
 
 **Updating from 0.1.x.** Before 1.0 the app was called Divoom Monitor. The update installs PixelHub into `C:\Program Files\PixelHub`, removes the old app and keeps your settings and screens.
 

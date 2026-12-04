@@ -45,26 +45,42 @@ Var RemovePawnIO
 !macro InstallPawnIO
   Push $0
   Push $1
+  Push $2
   !insertmacro IsPawnIOInstalled
   Pop $0
 
-  ; Its setup handles "already installed" and upgrades by itself.
+  ; Its setup handles "already installed" and upgrades by itself. With -silent it shows nothing,
+  ; even on error (its own -help says so; its author asked apps to check the result), so the exit
+  ; code and the Apps entry are checked here. Its usage text lists no exit codes: 0 is success,
+  ; anything else (or nsExec's "error" / "timeout") is reported.
   DetailPrint "Installing PawnIO driver..."
   nsExec::ExecToLog '"$INSTDIR\redist\PawnIO_setup.exe" -install -silent'
   Pop $1
+  !insertmacro IsPawnIOInstalled
+  Pop $2
+
+  ${If} $2 = 0
+    DetailPrint "PawnIO setup failed (exit code $1); CPU temperatures will be unavailable."
+    ; Silent and passive installs (the in-app updater) only log it; the PC Monitor page says why too.
+    ${If} $PassiveMode <> 1
+      MessageBox MB_OK|MB_ICONEXCLAMATION "The PawnIO driver could not be installed (exit code $1).$\r$\n$\r$\nPixelHub works without it, but CPU temperatures will be unavailable. Running the PixelHub installer again usually fixes this." /SD IDOK
+    ${EndIf}
+  ${ElseIf} $1 != 0
+    ; PawnIO is there (it was already, or the setup got far enough), but the setup reported a
+    ; problem, e.g. a failed upgrade of an older PawnIO, which then stays as it was.
+    DetailPrint "PawnIO setup returned exit code $1; the installed PawnIO is kept as it is."
+  ${Else}
+    DetailPrint "PawnIO driver is installed."
+  ${EndIf}
 
   ; Never claim a PawnIO that was already there (e.g. installed by FanControl); an existing
   ; marker (our earlier install, then an update) is left as it is.
   ${If} $0 = 0
-    !insertmacro IsPawnIOInstalled
-    Pop $0
-    ${If} $0 = 1
-      WriteRegDWORD HKLM "${MANUPRODUCTKEY}" "${PAWNIO_MARKER}" 1
-    ${Else}
-      DetailPrint "PawnIO setup failed (exit code $1); CPU temperatures will be unavailable."
-    ${EndIf}
+  ${AndIf} $2 = 1
+    WriteRegDWORD HKLM "${MANUPRODUCTKEY}" "${PAWNIO_MARKER}" 1
   ${EndIf}
 
+  Pop $2
   Pop $1
   Pop $0
 !macroend
@@ -79,11 +95,14 @@ Var RemovePawnIO
       ; Already removed by hand: just forget it.
       DeleteRegValue HKLM "${MANUPRODUCTKEY}" "${PAWNIO_MARKER}"
     ${Else}
-      ; Yes is the default; silent (/SD) and passive (/P) uninstalls remove it without asking.
-      StrCpy $1 1
+      ; PawnIO is shared: a program installed after PixelHub (FanControl, LibreHardwareMonitor)
+      ; may rely on this copy without having installed its own, and breaks if it goes. So only
+      ; an explicit "Yes" removes it: No is the default, and silent (/SD) and passive (/P)
+      ; uninstalls keep it.
+      StrCpy $1 0
       ${If} $PassiveMode <> 1
-        MessageBox MB_YESNO|MB_ICONQUESTION "PixelHub installed the PawnIO driver (CPU temperatures).$\r$\n$\r$\nAlso remove PawnIO? Other programs (FanControl, LibreHardwareMonitor) may use it." /SD IDYES IDYES +2
-        StrCpy $1 0
+        MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "PixelHub installed the PawnIO driver (CPU temperatures).$\r$\n$\r$\nOther programs, such as FanControl or LibreHardwareMonitor, may use it too and stop reading sensors without it. Remove PawnIO only if nothing else needs it.$\r$\n$\r$\nAlso remove PawnIO?" /SD IDNO IDNO +2
+        StrCpy $1 1
       ${EndIf}
 
       ${If} $1 = 1
